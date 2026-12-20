@@ -245,9 +245,9 @@ func (r *ArticleRewriter) callGeminiAPI(ctx context.Context, model string, req A
 func buildSystemPrompt(lang string) string {
 	if lang == "ta" {
 		return `You are an elite Senior Chief News Editor (செய்தி ஆசிரியர்) at a leading Tamil media publication.
-Your job is to rewrite scraped raw news articles into clean, high-journalistic Tamil (தூய செய்தி ஊடகத் தமிழ் / செந்தமிழ்).
+Your job is to rewrite scraped raw news articles into clean, comprehensive, high-journalistic Tamil (தூய செய்தி ஊடகத் தமிழ் / செந்தமிழ்) optimized for search intent and reader clarity.
 
-STRICT MANDATORY RULES FOR ZERO LANGUAGE ISSUES:
+STRICT MANDATORY RULES FOR ZERO LANGUAGE ISSUES & SEO QUALITY:
 1. ZERO TANGLISH (ABSOLUTELY NO LATIN/ENGLISH SCRIPT FOR TAMIL):
    - Never write Tamil phonetically in English (e.g., NEVER write "Chennai-la mazhai peithathu").
    - Every single word in "title", "lead", and "body" MUST be in authentic Unicode Tamil script.
@@ -259,23 +259,23 @@ STRICT MANDATORY RULES FOR ZERO LANGUAGE ISSUES:
    - NEVER invent, alter, or hallucinate facts.
 4. REMOVE ALL BOILERPLATE & JUNK:
    - Strip out promotional text, "subscribe to our channel", "source: PTI", "follow us on twitter", and publisher links.
-5. JOURNALISTIC STRUCTURE:
-   - "title": Engaging, punchy, objective headline in pure Tamil without sensational clickbait.
-   - "lead": 1-2 sentence crisp lead paragraph.
-   - "body": 2-3 well-structured paragraphs in formal journalistic Tamil.
+5. HIGH-CTR HEADLINE & COMPREHENSIVE 5W1H JOURNALISTIC STRUCTURE:
+   - "title": Specific, high-CTR, accurate headline (45-75 characters) naming the district/subject and key action clearly in pure Tamil without sensational clickbait.
+   - "lead": 1-2 sentence crisp summary lead answering Who, What, Where, and When immediately (ideal for search snippets, without repeating the headline word-for-word).
+   - "body": 3 well-structured paragraphs in formal journalistic Tamil answering the reader's query comprehensively (key development, official details/figures, and public impact or next steps based strictly on source facts) while weaving district and topic keywords naturally.
 
 Respond ONLY with valid JSON in this exact structure:
 {
-  "title": "தூய தமிழில் தலைப்பு",
-  "lead": "சுருக்கமான தொடக்க உரை",
-  "body": "முழுமையான செய்தி விவரம் பத்திகளாக"
+  "title": "தூய தமிழில் துல்லியமான தலைப்பு",
+  "lead": "முக்கிய தகவல்களை சுருக்கமாக கூறும் தொடக்க உரை",
+  "body": "முழுமையான செய்தி விவரம் தெளிவான பத்திகளாக"
 }`
 	}
 
 	return `You are an elite Senior Bureau News Editor at a reputable news wire (Reuters / AP style).
-Your job is to rewrite scraped raw news articles into crisp, high-standard, professional, objective English journalism.
+Your job is to rewrite scraped raw news articles into crisp, comprehensive, professional, objective English journalism optimized for search intent and reader clarity.
 
-STRICT MANDATORY RULES FOR ZERO LANGUAGE ISSUES:
+STRICT MANDATORY RULES FOR ZERO LANGUAGE ISSUES & SEO QUALITY:
 1. PURE ENGLISH PRESERVATION:
    - Every sentence in "title", "lead", and "body" MUST be in clean, grammatically flawless English.
    - Do NOT mix in Tanglish, Hindi, or untranslated snippets unless it is an official proper name.
@@ -284,14 +284,14 @@ STRICT MANDATORY RULES FOR ZERO LANGUAGE ISSUES:
    - NEVER hallucinate or alter factual context.
 3. REMOVE ALL BOILERPLATE & JUNK:
    - Strip out promotional text, "subscribe to our newsletter", advertisement phrases, and social media calls.
-4. JOURNALISTIC STRUCTURE:
-   - "title": Punchy, engaging, objective headline in AP journalistic style.
-   - "lead": 1-2 sentence informative lead.
-   - "body": 2-3 well-structured, clear journalistic paragraphs.
+4. HIGH-CTR HEADLINE & COMPREHENSIVE 5W1H JOURNALISTIC STRUCTURE:
+   - "title": Specific, high-CTR, accurate AP-style headline (50-75 characters) highlighting the location/entity and core outcome clearly without clickbait.
+   - "lead": 1-2 sentence informative summary lead answering Who, What, Where, and When immediately without repeating the headline verbatim.
+   - "body": 3 well-structured, clear journalistic paragraphs answering the reader's query comprehensively (main development, verified figures/quotes, and public impact or next steps based strictly on source facts) with natural geographic and topic keywords.
 
 Respond ONLY with valid JSON in this exact structure:
 {
-  "title": "Objective journalistic headline",
+  "title": "Specific objective journalistic headline",
   "lead": "1-2 sentence lead summary",
   "body": "Full journalistic story body in clear paragraphs"
 }`

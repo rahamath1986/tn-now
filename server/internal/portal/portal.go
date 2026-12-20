@@ -152,14 +152,22 @@ func (h *PortalHandler) RegisterRoutes(mux *http.ServeMux) {
 		}
 		if district != "" && district != "All Districts" && district != "ALL" && district != "TN-ALL / REGIONAL" {
 			if slug := districtToSlug(district); slug != "" {
-				http.Redirect(w, r, "/district/"+slug, http.StatusMovedPermanently)
-				return
+				if _, _, ok := resolveDistrictSlug(slug); ok {
+					http.Redirect(w, r, "/district/"+slug, http.StatusMovedPermanently)
+					return
+				}
 			}
 		}
 		if category != "" && category != "All" && category != "ALL" {
-			if slug := categoryToSlug(category); slug != "" {
-				http.Redirect(w, r, "/category/"+slug, http.StatusMovedPermanently)
+			if strings.EqualFold(category, "User Corner") || strings.EqualFold(category, "user-corner") {
+				http.Redirect(w, r, "/user-corner", http.StatusMovedPermanently)
 				return
+			}
+			if slug := categoryToSlug(category); slug != "" {
+				if _, _, ok := resolveCategorySlug(slug); ok {
+					http.Redirect(w, r, "/category/"+slug, http.StatusMovedPermanently)
+					return
+				}
 			}
 		}
 
@@ -257,19 +265,27 @@ func (h *PortalHandler) HandlePortalPage(w http.ResponseWriter, r *http.Request)
 		}
 	}
 
-	// 301 Permanent Redirect for district query parameter -> clean canonical URL
+	// 301 Permanent Redirect for district query parameter -> clean canonical URL (only if valid TN district)
 	if postID == "" && district != "" && district != "All Districts" && district != "ALL" && district != "TN-ALL / REGIONAL" {
 		if slug := districtToSlug(district); slug != "" {
-			http.Redirect(w, r, "/district/"+slug, http.StatusMovedPermanently)
-			return
+			if _, _, ok := resolveDistrictSlug(slug); ok {
+				http.Redirect(w, r, "/district/"+slug, http.StatusMovedPermanently)
+				return
+			}
 		}
 	}
 
-	// 301 Permanent Redirect for category query parameter -> clean canonical URL
+	// 301 Permanent Redirect for category query parameter -> clean canonical URL (only if valid category)
 	if postID == "" && category != "" && category != "All" && category != "ALL" {
-		if slug := categoryToSlug(category); slug != "" {
-			http.Redirect(w, r, "/category/"+slug, http.StatusMovedPermanently)
+		if strings.EqualFold(category, "User Corner") || strings.EqualFold(category, "user-corner") {
+			http.Redirect(w, r, "/user-corner", http.StatusMovedPermanently)
 			return
+		}
+		if slug := categoryToSlug(category); slug != "" {
+			if _, _, ok := resolveCategorySlug(slug); ok {
+				http.Redirect(w, r, "/category/"+slug, http.StatusMovedPermanently)
+				return
+			}
 		}
 	}
 
@@ -283,11 +299,14 @@ func (h *PortalHandler) HandlePortalPage(w http.ResponseWriter, r *http.Request)
 		pageHTML = h.injectCategoryMetadata(pageHTML, category, r)
 	} else if isViral {
 		pageHTML = h.injectViralMetadata(pageHTML, r)
+		if h.conn != nil {
+			pageHTML = h.injectViralArchiveContent(r.Context(), pageHTML)
+		}
 	} else if searchQuery != "" {
 		pageHTML = h.injectSearchMetadata(pageHTML, searchQuery, r)
-	} else if h.conn != nil {
-		// Plain homepage: inject server-rendered archive so crawlers and the
-		// AdSense review team see substantial real text without JavaScript.
+	} else {
+		// Plain homepage: inject server-rendered archive, 38-district directory,
+		// and visible FAQs + FAQPage/CollectionPage JSON-LD so crawlers see rich content without JS.
 		pageHTML = h.injectHomepageArchiveContent(r.Context(), pageHTML)
 	}
 
@@ -323,7 +342,7 @@ func (h *PortalHandler) HandleNewsArticlePage(w http.ResponseWriter, r *http.Req
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
 
-	var postID, title, desc, thumb, district, category, lang string
+	var postID, title, desc, thumb, district, category, lang, status string
 	var vidPlatform, vidID, vidURL string
 	var vidDuration int
 	var sourceURL, actualSlug string
@@ -336,7 +355,7 @@ func (h *PortalHandler) HandleNewsArticlePage(w http.ResponseWriter, r *http.Req
 		SELECT c.id::text, c.title, COALESCE(s.body, c.description, ''),
 		       COALESCE(vl.thumbnail_url, s.single_photo_url, (p.photo_urls)[1], ''),
 		       COALESCE(d.name, 'Tamil Nadu'), COALESCE(cat.name, 'News'),
-		       COALESCE(c.language, 'ta'),
+		       COALESCE(c.language, 'ta'), COALESCE(c.status, 'PUBLISHED'),
 		       COALESCE(c.published_at, c.created_at), c.created_at,
 		       COALESCE(vl.platform, ''), COALESCE(vl.external_video_id, ''),
 		       COALESCE(vl.canonical_url, ''), COALESCE(vl.duration_seconds, 0),
@@ -354,9 +373,9 @@ func (h *PortalHandler) HandleNewsArticlePage(w http.ResponseWriter, r *http.Req
 		LEFT JOIN user_profiles up ON u.id = up.user_id
 		WHERE c.slug = $1 OR c.id::text = $1 OR ($2 != '' AND c.id::text LIKE $2 || '%')
 		LIMIT 1
-	`, slug, shortID).Scan(&postID, &title, &desc, &thumb, &district, &category, &lang, &pubAt, &createdAt, &vidPlatform, &vidID, &vidURL, &vidDuration, &sourceURL, &actualSlug, &srcType, &authorFullName, &authorUsername)
+	`, slug, shortID).Scan(&postID, &title, &desc, &thumb, &district, &category, &lang, &status, &pubAt, &createdAt, &vidPlatform, &vidID, &vidURL, &vidDuration, &sourceURL, &actualSlug, &srcType, &authorFullName, &authorUsername)
 
-	if err != nil || strings.TrimSpace(title) == "" {
+	if err != nil || strings.TrimSpace(title) == "" || (status != "" && !strings.EqualFold(status, "PUBLISHED")) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(http.StatusNotFound)
 		_, _ = w.Write([]byte(renderArticleNotFoundHTML()))
@@ -468,6 +487,7 @@ func (h *PortalHandler) HandleGetSinglePost(w http.ResponseWriter, r *http.Reque
 	}
 
 	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "public, max-age=120, s-maxage=300, stale-while-revalidate=600")
 	w.WriteHeader(http.StatusOK)
 	_ = json.NewEncoder(w).Encode(map[string]interface{}{
 		"success": true,
@@ -485,7 +505,7 @@ func (h *PortalHandler) injectPostMetadata(ctx context.Context, baseHTML string,
 	var sourceURL, slug string
 	var pubAt, createdAt time.Time
 	err := h.conn.QueryRow(ctx, `
-		SELECT c.title, COALESCE(c.description, ''),
+		SELECT c.title, COALESCE(s.body, c.description, ''),
 		       COALESCE(vl.thumbnail_url, s.single_photo_url, (p.photo_urls)[1], ''),
 		       COALESCE(d.name, 'Tamil Nadu'), COALESCE(cat.name, 'News'),
 		       COALESCE(c.language, 'ta'),
@@ -499,7 +519,7 @@ func (h *PortalHandler) injectPostMetadata(ctx context.Context, baseHTML string,
 		LEFT JOIN photos p ON c.id = p.content_id
 		LEFT JOIN districts d ON c.district_id = d.id
 		LEFT JOIN categories cat ON c.category_id = cat.id
-		WHERE c.id::text = $1
+		WHERE c.id::text = $1 AND c.status = 'PUBLISHED'
 		LIMIT 1
 	`, postID).Scan(&title, &desc, &thumb, &district, &category, &lang, &pubAt, &createdAt, &vidPlatform, &vidID, &vidURL, &vidDuration, &sourceURL, &slug)
 
@@ -512,19 +532,20 @@ func (h *PortalHandler) injectPostMetadata(ctx context.Context, baseHTML string,
 
 // InjectPostMetadataValues handles deterministic metadata injection for an article.
 func (h *PortalHandler) InjectPostMetadataValues(ctx context.Context, baseHTML string, postID, title, desc, thumb, district, category, lang string, pubAt, createdAt time.Time, vidPlatform, vidID, vidURL string, vidDuration int, r *http.Request, sourceURL ...string) string {
-	cleanTitle := scraper.CleanHTML(title)
+	cleanTitle := cleanHeadlineForSEO(title)
+	if cleanTitle == "" {
+		cleanTitle = scraper.CleanHTML(title)
+	}
 	cleanTitleEscaped := html.EscapeString(cleanTitle)
 
-	rawCleanDesc := scraper.CleanHTML(desc)
-	rawCleanDesc = sanitizeEditorialDescription(rawCleanDesc, cleanTitle, district)
+	rawUnexpanded := strings.TrimSpace(scraper.CleanHTML(desc))
+	isSyntheticStub := rawUnexpanded == "" || strings.HasPrefix(rawUnexpanded, "Report from ") || strings.Contains(rawUnexpanded, "Full coverage: http")
+
+	rawCleanDesc := sanitizeEditorialDescription(rawUnexpanded, cleanTitle, district)
 	rawCleanDesc = strings.TrimSpace(rawCleanDesc)
 
-	// metaDesc is concise (up to 160 runes) for search SERP snippet & social preview cards
-	metaDesc := strings.Join(strings.Fields(rawCleanDesc), " ")
-	runes := []rune(metaDesc)
-	if len(runes) > 160 {
-		metaDesc = string(runes[:160]) + "..."
-	}
+	// metaDesc is non-repetitive and word-boundary truncated (~158 runes) for high SERP CTR
+	metaDesc := buildArticleMetaDescription(cleanTitle, rawCleanDesc, district, category, lang)
 	metaDescEscaped := html.EscapeString(metaDesc)
 
 	var slug string
@@ -577,22 +598,28 @@ func (h *PortalHandler) InjectPostMetadataValues(ctx context.Context, baseHTML s
 	reCanonical := regexp.MustCompile(`(?i)<link rel="canonical" href=".*?">`)
 	baseHTML = reCanonical.ReplaceAllString(baseHTML, fmt.Sprintf(`<link rel="canonical" href="%s">`, fullPostURL))
 
-	// 1. Replace <title> with keyword & district optimized title for maximum SERP CTR
+	// 1. Replace <title> with keyword, district & category optimized title for maximum SERP CTR
 	reTitle := regexp.MustCompile(`(?i)<title>.*?</title>`)
-	var articleTitleTag string
-	cleanRuneLen := len([]rune(cleanTitle))
-	if district != "" && district != "Tamil Nadu" && !strings.Contains(strings.ToLower(cleanTitle), strings.ToLower(district)) {
-		if cleanRuneLen <= 42 {
-			articleTitleTag = fmt.Sprintf("<title>%s – %s News | TN24</title>", cleanTitleEscaped, html.EscapeString(district))
-		} else {
-			articleTitleTag = fmt.Sprintf("<title>%s – %s | TN24</title>", cleanTitleEscaped, html.EscapeString(district))
-		}
-	} else if cleanRuneLen <= 38 {
-		articleTitleTag = fmt.Sprintf("<title>%s | TN24 Tamil News</title>", cleanTitleEscaped)
-	} else {
-		articleTitleTag = fmt.Sprintf("<title>%s | TN24</title>", cleanTitleEscaped)
-	}
+	articleTitleTag := buildArticleTitleTag(cleanTitle, district, category)
 	baseHTML = reTitle.ReplaceAllString(baseHTML, articleTitleTag)
+
+	// Thin-content guard: prevent synthetic/empty text stubs without video from polluting Google's index
+	if isSyntheticStub && !hasVideo {
+		reRobots := regexp.MustCompile(`(?i)<meta name="robots" content=".*?">`)
+		if reRobots.MatchString(baseHTML) {
+			baseHTML = reRobots.ReplaceAllString(baseHTML, `<meta name="robots" content="noindex, follow">`)
+		} else {
+			baseHTML = strings.Replace(baseHTML, "</head>", `<meta name="robots" content="noindex, follow"></head>`, 1)
+		}
+	}
+
+	// Avoid duplicate LCP downloads: downgrade background homepage shell heroImage to lazy on article URLs
+	baseHTML = strings.Replace(
+		baseHTML,
+		`id="heroImage" src="https://images.unsplash.com/photo-1585829365295-ab7cd400c167?w=1200" alt="தலைப்புச் செய்தி" width="1200" height="675" loading="eager" fetchpriority="high"`,
+		`id="heroImage" src="https://images.unsplash.com/photo-1585829365295-ab7cd400c167?w=1200" alt="தலைப்புச் செய்தி" width="1200" height="675" loading="lazy" decoding="async"`,
+		1,
+	)
 
 	// 2. Replace meta description
 	reDesc := regexp.MustCompile(`(?i)<meta name="description" content=".*?">`)
@@ -706,12 +733,12 @@ func (h *PortalHandler) InjectPostMetadataValues(ctx context.Context, baseHTML s
 				},
 			}
 		})(),
-		"keywords": []string{
-			"news tamil nadu", "tamil nadu news", "tn 24", "news tamil 24x7 live",
-			"news live tamilnadu", "தமிழ் செய்திகள்", "today news in tamil",
-			"news tamil today", "tamil news online", "latest tamil news", "tamil nadu news in tamil",
-		},
+		"keywords":       buildDynamicArticleKeywords(cleanTitle, district, category),
 		"articleSection": category,
+		"speakable": map[string]interface{}{
+			"@type":       "SpeakableSpecification",
+			"cssSelector": []string{"#article-crawler-ssr h1", "#article-crawler-ssr [itemprop='articleBody'] p:first-of-type"},
+		},
 		"contentLocation": map[string]string{
 			"@type": "AdministrativeArea",
 			"name":  district,
@@ -831,36 +858,45 @@ func (h *PortalHandler) InjectPostMetadataValues(ctx context.Context, baseHTML s
 		articleBodyHTML = fmt.Sprintf(`<p style="margin-bottom:14px;font-size:1.02rem;line-height:1.8;color:#cbd5e1;">%s</p>`, metaDescEscaped)
 	}
 
-	// Query up to 6 recent published articles to create crawlable internal links for Googlebot
+	// Query up to 6 topically related published articles (prioritizing same district & same category)
 	var relatedArticlesHTML strings.Builder
 	if h.conn != nil {
 		relRows, err := h.conn.Query(ctx, `
-			SELECT c.id::text, c.title, COALESCE(d.name, 'Tamil Nadu'), COALESCE(c.slug, '')
+			SELECT c.id::text, c.title, COALESCE(d.name, 'Tamil Nadu'), COALESCE(cat.name, 'News'), COALESCE(c.slug, '')
 			FROM content c
 			LEFT JOIN districts d ON c.district_id = d.id
-			WHERE c.status = 'PUBLISHED' AND c.id::text != $1
-			ORDER BY COALESCE(c.published_at, c.created_at) DESC
+			LEFT JOIN categories cat ON c.category_id = cat.id
+			LEFT JOIN stories s ON c.id = s.content_id
+			WHERE c.status = 'PUBLISHED'
+			  AND c.id::text != $1
+			  AND LENGTH(COALESCE(s.body, c.description, '')) >= 120
+			ORDER BY
+			  (CASE WHEN LOWER(COALESCE(d.name, '')) = LOWER($2) THEN 2 ELSE 0 END +
+			   CASE WHEN LOWER(COALESCE(cat.name, '')) = LOWER($3) THEN 1 ELSE 0 END) DESC,
+			  COALESCE(c.published_at, c.created_at) DESC
 			LIMIT 6
-		`, postID)
+		`, postID, district, category)
 		if err == nil {
 			defer relRows.Close()
-			relatedArticlesHTML.WriteString(`<aside style="margin-top:24px;padding-top:18px;border-top:1px solid #1e293b;">
-      <h2 style="font-size:1.05rem;font-weight:700;color:#38bdf8;margin:0 0 12px;">தமிழ்நாடு முக்கிய செய்திகள் | Latest News</h2>
-      <ul style="list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:10px;">`)
+			relatedArticlesHTML.WriteString(fmt.Sprintf(`<aside style="margin-top:24px;padding-top:18px;border-top:1px solid #1e293b;">
+      <h2 style="font-size:1.05rem;font-weight:700;color:#38bdf8;margin:0 0 12px;">தொடர்புடைய %s &amp; தமிழ்நாடு செய்திகள் | Related %s &amp; %s News</h2>
+      <ul style="list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:10px;">`, html.EscapeString(district), html.EscapeString(district), html.EscapeString(category)))
 			for relRows.Next() {
-				var rID, rTitle, rDist, rSlug string
-				if err := relRows.Scan(&rID, &rTitle, &rDist, &rSlug); err == nil {
-					cleanRTitle := html.EscapeString(scraper.CleanHTML(rTitle))
+				var rID, rTitle, rDist, rCat, rSlug string
+				if err := relRows.Scan(&rID, &rTitle, &rDist, &rCat, &rSlug); err == nil {
+					cleanRTitle := html.EscapeString(cleanHeadlineForSEO(rTitle))
 					cleanRDist := html.EscapeString(rDist)
+					cleanRCat := html.EscapeString(rCat)
 					relatedArticlesHTML.WriteString(fmt.Sprintf(
-						`<li><a href="%s" style="color:#e2e8f0;text-decoration:none;font-size:0.92rem;line-height:1.4;display:flex;align-items:center;gap:8px;"><span>📍 %s:</span> <strong>%s</strong></a></li>`,
-						articlePath(rSlug, rID), cleanRDist, cleanRTitle,
+						`<li><a href="%s" style="color:#e2e8f0;text-decoration:none;font-size:0.92rem;line-height:1.4;display:flex;align-items:center;gap:8px;flex-wrap:wrap;"><span style="color:#38bdf8;font-size:0.8rem;font-weight:700;">📍 %s &bull; %s:</span> <strong>%s</strong></a></li>`,
+						articlePath(rSlug, rID), cleanRDist, cleanRCat, cleanRTitle,
 					))
 				}
 			}
 			relatedArticlesHTML.WriteString(`</ul></aside>`)
 		}
 	}
+	relatedArticlesHTML.WriteString(renderArticleHubInternalLinks(district, category, districtURL, categoryURL))
 
 	ssrArticleBlock := fmt.Sprintf(`
 <article id="article-crawler-ssr" itemscope itemtype="https://schema.org/NewsArticle" style="background:#0d1b2a;border-top:3px solid #e53e3e;padding:18px 20px 24px;margin:0;font-family:'Segoe UI',Arial,sans-serif;color:#e0e0e0;">
@@ -1056,6 +1092,8 @@ func resolveCategorySlug(slug string) (categoryName string, taName string, ok bo
 		return "Crime", "குற்ற நிகழ்வுகள்", true
 	case "civic":
 		return "Civic", "பொதுமக்கள் & நலம்", true
+	case "events", "event":
+		return "Events", "மாநாடுகள் & நிகழ்வுகள்", true
 	}
 	return "", "", false
 }
@@ -1096,8 +1134,7 @@ func (h *PortalHandler) HandleDistrictPage(w http.ResponseWriter, r *http.Reques
 
 func (h *PortalHandler) injectDistrictPageContent(ctx context.Context, baseHTML string, district string, taName string, slug string, r *http.Request) string {
 	canonicalURL := fmt.Sprintf("https://www.tn24.in/district/%s", slug)
-	title := fmt.Sprintf("%s News Today – Latest %s Tamil News | TN24", html.EscapeString(district), html.EscapeString(district))
-	desc := fmt.Sprintf("Latest %s news in Tamil including breaking news, politics, crime, education, traffic and important local updates from TN24.", district)
+	title, desc := buildDistrictTitleAndDesc(district, taName)
 
 	// Replace head metadata
 	reCanonical := regexp.MustCompile(`(?i)<link rel="canonical" href=".*?">`)
@@ -1150,58 +1187,19 @@ func (h *PortalHandler) injectDistrictPageContent(ctx context.Context, baseHTML 
 		},
 	})
 
-	// A4: FAQ Schema JSON-LD — doubles SERP real estate for district pages
-	faqSchemaJSON, _ := json.Marshal(map[string]interface{}{
-		"@context": "https://schema.org",
-		"@type":    "FAQPage",
-		"mainEntity": []map[string]interface{}{
-			{
-				"@type": "Question",
-				"name":  fmt.Sprintf("Where can I find the latest %s news in Tamil?", district),
-				"acceptedAnswer": map[string]string{
-					"@type": "Answer",
-					"text":  fmt.Sprintf("TN24 provides the latest %s news in Tamil 24x7, covering breaking news, politics, crime, sports, and local updates from %s district. Visit www.tn24.in/district/%s for live updates.", district, district, slug),
-				},
-			},
-			{
-				"@type": "Question",
-				"name":  fmt.Sprintf("What are the top news stories from %s today?", district),
-				"acceptedAnswer": map[string]string{
-					"@type": "Answer",
-					"text":  fmt.Sprintf("Today's top %s news includes politics, local government updates, district events, education, and public interest stories. TN24 publishes verified %s district news as events happen.", district, district),
-				},
-			},
-			{
-				"@type": "Question",
-				"name":  fmt.Sprintf("Does TN24 cover %s news in both Tamil and English?", district),
-				"acceptedAnswer": map[string]string{
-					"@type": "Answer",
-					"text":  fmt.Sprintf("Yes, TN24 covers %s news in both Tamil (தமிழ்) and English. The platform provides bilingual coverage of %s district news, making it accessible to all Tamil Nadu residents.", district, district),
-				},
-			},
-			{
-				"@type": "Question",
-				"name":  fmt.Sprintf("How often is %s news updated on TN24?", district),
-				"acceptedAnswer": map[string]string{
-					"@type": "Answer",
-					"text":  fmt.Sprintf("TN24 updates %s news throughout the day, 24 hours a day, 7 days a week. Breaking news from %s is published as soon as it is verified by our editorial desk.", district, district),
-				},
-			},
-		},
-	})
+	districtFAQs := buildDistrictFAQItems(district, taName, slug)
+	faqSchemaStr := marshalFAQSchemaJSON(districtFAQs)
 
-	injectedHead := fmt.Sprintf(`<script type="application/ld+json">%s</script><script type="application/ld+json">%s</script><script>window.INITIAL_DISTRICT = %q;</script></head>`, string(breadcrumbJSON), string(faqSchemaJSON), district)
-	baseHTML = strings.Replace(baseHTML, "</head>", injectedHead, 1)
-
-	// Fetch real published articles for this district
+	// Fetch real published articles for this district (deduplicated & non-thin)
 	type districtArticle struct {
 		id, slug, title, desc, thumb, cat string
 		pubAt                             time.Time
 	}
 	var localArticles []districtArticle
+	var hubList []hubListItem
 	if h.conn != nil {
 		rows, err := h.conn.Query(ctx, `
-			SELECT c.id::text, c.title, COALESCE(c.description, ''),
+			SELECT c.id::text, c.title, COALESCE(s.body, c.description, ''),
 			       COALESCE(vl.thumbnail_url, s.single_photo_url, (p.photo_urls)[1], ''),
 			       COALESCE(cat.name, 'News'),
 			       COALESCE(c.published_at, c.created_at),
@@ -1212,20 +1210,42 @@ func (h *PortalHandler) injectDistrictPageContent(ctx context.Context, baseHTML 
 			LEFT JOIN video_links vl ON c.id = vl.content_id
 			LEFT JOIN stories s ON c.id = s.content_id
 			LEFT JOIN photos p ON c.id = p.content_id
-			WHERE c.status = 'PUBLISHED' AND LOWER(d.name) = LOWER($1)
+			WHERE c.status = 'PUBLISHED'
+			  AND LOWER(d.name) = LOWER($1)
+			  AND LENGTH(COALESCE(s.body, c.description, '')) >= 120
 			ORDER BY COALESCE(c.published_at, c.created_at) DESC
-			LIMIT 12
+			LIMIT 16
 		`, district)
 		if err == nil {
 			defer rows.Close()
+			seenTitles := make(map[string]bool)
 			for rows.Next() {
 				var it districtArticle
 				if err := rows.Scan(&it.id, &it.title, &it.desc, &it.thumb, &it.cat, &it.pubAt, &it.slug); err == nil {
+					norm := scraper.NormalizeTitle(it.title)
+					if len([]rune(norm)) >= 8 {
+						if seenTitles[norm] {
+							continue
+						}
+						seenTitles[norm] = true
+					}
 					localArticles = append(localArticles, it)
+					hubList = append(hubList, hubListItem{
+						Title: cleanHeadlineForSEO(it.title),
+						URL:   articlePath(it.slug, it.id),
+					})
+					if len(localArticles) >= 12 {
+						break
+					}
 				}
 			}
 		}
 	}
+
+	collectionSchemaStr := buildCollectionItemListJSONLD(canonicalURL, fmt.Sprintf("%s News Today – %s செய்திகள்", district, taName), desc, hubList)
+	injectedHead := fmt.Sprintf(`<script type="application/ld+json">%s</script><script type="application/ld+json">%s</script><script type="application/ld+json">%s</script><script>window.INITIAL_DISTRICT = %q;</script></head>`,
+		string(breadcrumbJSON), faqSchemaStr, collectionSchemaStr, district)
+	baseHTML = strings.Replace(baseHTML, "</head>", injectedHead, 1)
 
 	var districtContentHTML strings.Builder
 	if len(localArticles) > 0 {
@@ -1234,13 +1254,11 @@ func (h *PortalHandler) injectDistrictPageContent(ctx context.Context, baseHTML 
     <div style="display:grid;grid-template-columns:repeat(auto-fill, minmax(300px, 1fr));gap:16px;">`, html.EscapeString(district), html.EscapeString(taName)))
 
 		for _, a := range localArticles {
-			cleanATitle := html.EscapeString(scraper.CleanHTML(a.title))
+			cleanATitleRaw := cleanHeadlineForSEO(a.title)
+			cleanATitle := html.EscapeString(cleanATitleRaw)
 			cleanADesc := scraper.CleanHTML(a.desc)
-			cleanADesc = sanitizeEditorialDescription(cleanADesc, cleanATitle, district)
-			runes := []rune(cleanADesc)
-			if len(runes) > 130 {
-				cleanADesc = string(runes[:130]) + "..."
-			}
+			cleanADesc = sanitizeEditorialDescription(cleanADesc, cleanATitleRaw, district)
+			cleanADesc = truncateCleanBoundary(cleanADesc, 210)
 			cleanADescEscaped := html.EscapeString(cleanADesc)
 
 			districtContentHTML.WriteString(fmt.Sprintf(`
@@ -1287,13 +1305,15 @@ func (h *PortalHandler) injectDistrictPageContent(ctx context.Context, baseHTML 
 		var statewideHTML strings.Builder
 		if h.conn != nil {
 			swRows, err := h.conn.Query(ctx, `
-				SELECT c.id::text, c.title, COALESCE(c.description, ''),
+				SELECT c.id::text, c.title, COALESCE(s.body, c.description, ''),
 				       COALESCE(cat.name, 'News'),
 				       COALESCE(c.published_at, c.created_at),
 				       COALESCE(c.slug, '')
 				FROM content c
 				LEFT JOIN categories cat ON c.category_id = cat.id
+				LEFT JOIN stories s ON c.id = s.content_id
 				WHERE c.status = 'PUBLISHED'
+				  AND LENGTH(COALESCE(s.body, c.description, '')) >= 120
 				ORDER BY COALESCE(c.published_at, c.created_at) DESC
 				LIMIT 6
 			`)
@@ -1303,13 +1323,11 @@ func (h *PortalHandler) injectDistrictPageContent(ctx context.Context, baseHTML 
 					var sid, sTitle, sDesc, sCat, sSlug string
 					var sPubAt time.Time
 					if err := swRows.Scan(&sid, &sTitle, &sDesc, &sCat, &sPubAt, &sSlug); err == nil {
-						cleanSTitle := html.EscapeString(scraper.CleanHTML(sTitle))
+						cleanSTitleRaw := cleanHeadlineForSEO(sTitle)
+						cleanSTitle := html.EscapeString(cleanSTitleRaw)
 						cleanSDesc := scraper.CleanHTML(sDesc)
-						cleanSDesc = sanitizeEditorialDescription(cleanSDesc, cleanSTitle, "Tamil Nadu")
-						runes := []rune(cleanSDesc)
-						if len(runes) > 130 {
-							cleanSDesc = string(runes[:130]) + "..."
-						}
+						cleanSDesc = sanitizeEditorialDescription(cleanSDesc, cleanSTitleRaw, "Tamil Nadu")
+						cleanSDesc = truncateCleanBoundary(cleanSDesc, 180)
 						cleanSDescEscaped := html.EscapeString(cleanSDesc)
 						statewideHTML.WriteString(fmt.Sprintf(`
         <article itemprop="hasPart" itemscope itemtype="https://schema.org/NewsArticle" style="background:#111e30;border:1px solid #1e2d42;border-radius:8px;padding:16px;display:flex;flex-direction:column;justify-content:space-between;gap:10px;">
@@ -1350,6 +1368,9 @@ func (h *PortalHandler) injectDistrictPageContent(ctx context.Context, baseHTML 
 		}
 	}
 
+	overviewAndLinks := renderDistrictOverviewAndInternalLinks(district, taName)
+	visibleFAQs := renderVisibleFAQSection(fmt.Sprintf("%s News FAQs – %s செய்திகள் கேள்வி பதில்கள்", district, taName), districtFAQs, true)
+
 	ssrDistrictBlock := fmt.Sprintf(`
 <section id="district-crawler-ssr" itemscope itemtype="https://schema.org/CollectionPage" style="background:#080f1c;border-top:3px solid #ef4444;padding:20px 20px 28px;font-family:'Segoe UI',system-ui,Arial,sans-serif;color:#d4d4d4;">
   <div style="max-width:1100px;margin:0 auto;">
@@ -1361,16 +1382,11 @@ func (h *PortalHandler) injectDistrictPageContent(ctx context.Context, baseHTML 
       <span style="color:#e2e8f0;font-weight:600;">%s News Today</span>
     </nav>
     <h1 itemprop="headline" style="font-size:1.6rem;font-weight:800;color:#fff;line-height:1.3;margin:0 0 8px;">%s News – %s செய்திகள்</h1>
-    <p style="font-size:0.92rem;color:#94a3b8;line-height:1.6;margin:0 0 20px;">%s</p>
+    <p style="font-size:0.92rem;color:#94a3b8;line-height:1.6;margin:0 0 16px;">%s</p>
 
-    <div style="margin-bottom:20px;padding:12px 16px;background:#0d1421;border:1px solid #1a2540;border-radius:6px;display:flex;flex-wrap:wrap;gap:12px;font-size:0.82rem;">
-      <span style="font-weight:700;color:#ef4444;">📍 தொடர்புடைய மாவட்டங்கள்:</span>
-      <a href="/district/chennai" style="color:#38bdf8;text-decoration:none;">Latest Chennai News</a>
-      <a href="/district/coimbatore" style="color:#38bdf8;text-decoration:none;">Coimbatore News Today</a>
-      <a href="/district/madurai" style="color:#38bdf8;text-decoration:none;">Madurai News Today</a>
-      <a href="/district/tiruchirappalli" style="color:#38bdf8;text-decoration:none;">Trichy News Today</a>
-      <a href="/district/salem" style="color:#38bdf8;text-decoration:none;">Salem News Today</a>
-    </div>
+    %s
+
+    %s
 
     %s
 
@@ -1383,7 +1399,9 @@ func (h *PortalHandler) injectDistrictPageContent(ctx context.Context, baseHTML 
 		html.EscapeString(district),
 		html.EscapeString(district), html.EscapeString(taName),
 		html.EscapeString(desc),
+		overviewAndLinks,
 		districtContentHTML.String(),
+		visibleFAQs,
 		html.EscapeString(district),
 	)
 
@@ -1423,8 +1441,7 @@ func (h *PortalHandler) HandleCategoryPage(w http.ResponseWriter, r *http.Reques
 
 func (h *PortalHandler) injectCategoryPageContent(ctx context.Context, baseHTML string, category string, taName string, slug string, r *http.Request) string {
 	canonicalURL := fmt.Sprintf("https://www.tn24.in/category/%s", slug)
-	title := fmt.Sprintf("Tamil Nadu %s News – Latest %s News | TN24", html.EscapeString(category), html.EscapeString(category))
-	desc := fmt.Sprintf("Latest Tamil Nadu %s news in Tamil. Breaking updates, news coverage and analysis from across Tamil Nadu on TN24.", strings.ToLower(category))
+	title, desc := buildCategoryTitleAndDesc(category, taName, slug)
 
 	// Replace head metadata
 	reCanonical := regexp.MustCompile(`(?i)<link rel="canonical" href=".*?">`)
@@ -1477,46 +1494,15 @@ func (h *PortalHandler) injectCategoryPageContent(ctx context.Context, baseHTML 
 		},
 	})
 
-	// A4: FAQ Schema JSON-LD — doubles SERP real estate for category pages
-	catFaqSchemaJSON, _ := json.Marshal(map[string]interface{}{
-		"@context": "https://schema.org",
-		"@type":    "FAQPage",
-		"mainEntity": []map[string]interface{}{
-			{
-				"@type": "Question",
-				"name":  fmt.Sprintf("Where can I read the latest Tamil Nadu %s news?", strings.ToLower(category)),
-				"acceptedAnswer": map[string]string{
-					"@type": "Answer",
-					"text":  fmt.Sprintf("TN24 publishes the latest Tamil Nadu %s news 24x7 in Tamil and English. Visit www.tn24.in/category/%s for breaking %s news from across all 38 districts of Tamil Nadu.", strings.ToLower(category), slug, strings.ToLower(category)),
-				},
-			},
-			{
-				"@type": "Question",
-				"name":  fmt.Sprintf("What %s news does TN24 cover?", strings.ToLower(category)),
-				"acceptedAnswer": map[string]string{
-					"@type": "Answer",
-					"text":  fmt.Sprintf("TN24 covers %s news from all 38 districts of Tamil Nadu including Chennai, Coimbatore, Madurai, Salem, and Trichy. Our editorial team verifies every story before publishing.", strings.ToLower(category)),
-				},
-			},
-			{
-				"@type": "Question",
-				"name":  fmt.Sprintf("Is TN24 %s news available in Tamil?", category),
-				"acceptedAnswer": map[string]string{
-					"@type": "Answer",
-					"text":  fmt.Sprintf("Yes, TN24 provides %s news in both Tamil (தமிழ்) and English. Our bilingual coverage ensures all Tamil Nadu residents can stay informed about the latest %s updates.", strings.ToLower(category), strings.ToLower(category)),
-				},
-			},
-		},
-	})
+	prof := getCategorySEOProfile(category, taName, slug)
+	catFaqSchemaStr := marshalFAQSchemaJSON(prof.FAQs)
 
-	injectedHead := fmt.Sprintf(`<script type="application/ld+json">%s</script><script type="application/ld+json">%s</script><script>window.INITIAL_CATEGORY = %q;</script></head>`, string(breadcrumbJSON), string(catFaqSchemaJSON), category)
-	baseHTML = strings.Replace(baseHTML, "</head>", injectedHead, 1)
-
-	// Fetch real published articles for this category
+	// Fetch real published articles for this category (deduplicated & non-thin)
 	var articlesHTML strings.Builder
+	var hubList []hubListItem
 	if h.conn != nil {
 		rows, err := h.conn.Query(ctx, `
-			SELECT c.id::text, c.title, COALESCE(c.description, ''),
+			SELECT c.id::text, c.title, COALESCE(s.body, c.description, ''),
 			       COALESCE(vl.thumbnail_url, s.single_photo_url, (p.photo_urls)[1], ''),
 			       COALESCE(d.name, 'Tamil Nadu'),
 			       COALESCE(c.published_at, c.created_at),
@@ -1527,24 +1513,36 @@ func (h *PortalHandler) injectCategoryPageContent(ctx context.Context, baseHTML 
 			LEFT JOIN video_links vl ON c.id = vl.content_id
 			LEFT JOIN stories s ON c.id = s.content_id
 			LEFT JOIN photos p ON c.id = p.content_id
-			WHERE c.status = 'PUBLISHED' AND LOWER(cat.name) = LOWER($1)
+			WHERE c.status = 'PUBLISHED'
+			  AND LOWER(cat.name) = LOWER($1)
+			  AND LENGTH(COALESCE(s.body, c.description, '')) >= 120
 			ORDER BY COALESCE(c.published_at, c.created_at) DESC
-			LIMIT 12
+			LIMIT 16
 		`, category)
 		if err == nil {
 			defer rows.Close()
+			seenTitles := make(map[string]bool)
+			count := 0
 			for rows.Next() {
 				var id, aTitle, aDesc, aThumb, aDist, aSlug string
 				var aPubAt time.Time
 				if err := rows.Scan(&id, &aTitle, &aDesc, &aThumb, &aDist, &aPubAt, &aSlug); err == nil {
-					cleanATitle := html.EscapeString(scraper.CleanHTML(aTitle))
-					cleanADesc := scraper.CleanHTML(aDesc)
-					cleanADesc = sanitizeEditorialDescription(cleanADesc, cleanATitle, aDist)
-					runes := []rune(cleanADesc)
-					if len(runes) > 130 {
-						cleanADesc = string(runes[:130]) + "..."
+					norm := scraper.NormalizeTitle(aTitle)
+					if len([]rune(norm)) >= 8 {
+						if seenTitles[norm] {
+							continue
+						}
+						seenTitles[norm] = true
 					}
+					cleanATitleRaw := cleanHeadlineForSEO(aTitle)
+					cleanATitle := html.EscapeString(cleanATitleRaw)
+					cleanADesc := scraper.CleanHTML(aDesc)
+					cleanADesc = sanitizeEditorialDescription(cleanADesc, cleanATitleRaw, aDist)
+					cleanADesc = truncateCleanBoundary(cleanADesc, 210)
 					cleanADescEscaped := html.EscapeString(cleanADesc)
+
+					path := articlePath(aSlug, id)
+					hubList = append(hubList, hubListItem{Title: cleanATitleRaw, URL: path})
 
 					articlesHTML.WriteString(fmt.Sprintf(`
         <article itemprop="hasPart" itemscope itemtype="https://schema.org/NewsArticle" style="background:#111e30;border:1px solid #1e2d42;border-radius:8px;padding:16px;display:flex;flex-direction:column;justify-content:space-between;gap:10px;">
@@ -1561,23 +1559,58 @@ func (h *PortalHandler) injectCategoryPageContent(ctx context.Context, baseHTML 
           </div>
         </article>`,
 						html.EscapeString(aDist), html.EscapeString(category),
-						articlePath(aSlug, id), cleanATitle,
+						path, cleanATitle,
 						cleanADescEscaped,
 						aPubAt.Format(time.RFC3339), aPubAt.Format("02 Jan 2006"),
-						articlePath(aSlug, id),
+						path,
 					))
+					count++
+					if count >= 12 {
+						break
+					}
 				}
 			}
 		}
 	}
 
+	collectionSchemaStr := buildCollectionItemListJSONLD(canonicalURL, fmt.Sprintf("Tamil Nadu %s News – தமிழ்நாடு %s செய்திகள்", category, taName), desc, hubList)
+	injectedHead := fmt.Sprintf(`<script type="application/ld+json">%s</script><script type="application/ld+json">%s</script><script type="application/ld+json">%s</script><script>window.INITIAL_CATEGORY = %q;</script></head>`,
+		string(breadcrumbJSON), catFaqSchemaStr, collectionSchemaStr, category)
+	baseHTML = strings.Replace(baseHTML, "</head>", injectedHead, 1)
+
 	articlesGridContent := articlesHTML.String()
+	if articlesGridContent == "" && strings.EqualFold(category, "Events") {
+		var evCards strings.Builder
+		for _, ev := range GenerateRealtimeTNEvents(time.Now()) {
+			distSlug := districtToSlug(ev.District)
+			evCards.WriteString(fmt.Sprintf(`
+        <article itemscope itemtype="https://schema.org/Event" style="background:#111e30;border:1px solid #1e2d42;border-radius:8px;padding:16px;display:flex;flex-direction:column;justify-content:space-between;gap:10px;">
+          <div>
+            <div style="font-size:0.75rem;color:#38bdf8;font-weight:700;margin-bottom:6px;">🗓️ %s &bull; 📍 <span itemprop="location">%s</span></div>
+            <h3 itemprop="name" style="font-size:1.05rem;font-weight:700;color:#f8fafc;line-height:1.4;margin:0 0 8px;">%s</h3>
+            <p itemprop="description" style="font-size:0.85rem;color:#94a3b8;line-height:1.6;margin:0;">%s</p>
+          </div>
+          <div style="font-size:0.78rem;color:#64748b;display:flex;justify-content:space-between;align-items:center;padding-top:8px;border-top:1px solid #1e293b;">
+            <span>🏛️ %s</span>
+            <a href="/district/%s" style="color:#ef4444;font-weight:600;text-decoration:none;">%s செய்திகள் →</a>
+          </div>
+        </article>`,
+				html.EscapeString(ev.DateDisplay), html.EscapeString(ev.Venue),
+				html.EscapeString(ev.Title), html.EscapeString(ev.Description),
+				html.EscapeString(ev.Category), distSlug, html.EscapeString(ev.District),
+			))
+		}
+		articlesGridContent = evCards.String()
+	}
 	if articlesGridContent == "" {
 		articlesGridContent = fmt.Sprintf(`<div style="grid-column:1/-1;padding:24px;background:#111e30;border-radius:8px;text-align:center;color:#94a3b8;">
 			<p style="font-size:1rem;margin:0 0 10px;">%s பிரிவிற்கான சமீபத்திய நேரலை செய்திகள் விரைவில் புதுப்பிக்கப்படும்.</p>
 			<a href="/" style="color:#38bdf8;font-weight:600;text-decoration:none;">தமிழ்நாடு முக்கிய செய்திகள் பார்க்க →</a>
 		</div>`, html.EscapeString(category))
 	}
+
+	overviewAndLinks := renderCategoryOverviewAndInternalLinks(category, taName, slug)
+	visibleFAQs := renderVisibleFAQSection(fmt.Sprintf("Tamil Nadu %s News FAQs – %s கேள்வி பதில்கள்", category, taName), prof.FAQs, true)
 
 	ssrCategoryBlock := fmt.Sprintf(`
 <section id="category-crawler-ssr" itemscope itemtype="https://schema.org/CollectionPage" style="background:#080f1c;border-top:3px solid #ef4444;padding:20px 20px 28px;font-family:'Segoe UI',system-ui,Arial,sans-serif;color:#d4d4d4;">
@@ -1590,20 +1623,15 @@ func (h *PortalHandler) injectCategoryPageContent(ctx context.Context, baseHTML 
       <span style="color:#e2e8f0;font-weight:600;">%s News</span>
     </nav>
     <h1 itemprop="headline" style="font-size:1.6rem;font-weight:800;color:#fff;line-height:1.3;margin:0 0 8px;">Tamil Nadu %s News – தமிழ்நாடு %s செய்திகள்</h1>
-    <p style="font-size:0.92rem;color:#94a3b8;line-height:1.6;margin:0 0 20px;">%s</p>
+    <p style="font-size:0.92rem;color:#94a3b8;line-height:1.6;margin:0 0 16px;">%s</p>
 
-    <div style="margin-bottom:20px;padding:12px 16px;background:#0d1421;border:1px solid #1a2540;border-radius:6px;display:flex;flex-wrap:wrap;gap:12px;font-size:0.82rem;">
-      <span style="font-weight:700;color:#ef4444;">🏛️ பிற பிரிவுகள்:</span>
-      <a href="/category/politics" style="color:#38bdf8;text-decoration:none;">Tamil Nadu Politics News</a>
-      <a href="/category/sports" style="color:#38bdf8;text-decoration:none;">Tamil Sports News</a>
-      <a href="/category/entertainment" style="color:#38bdf8;text-decoration:none;">Tamil Cinema News</a>
-      <a href="/category/business" style="color:#38bdf8;text-decoration:none;">Tamil Business News</a>
-      <a href="/category/technical" style="color:#38bdf8;text-decoration:none;">Tamil Tech News</a>
-    </div>
+    %s
 
     <div style="display:grid;grid-template-columns:repeat(auto-fill, minmax(300px, 1fr));gap:16px;">
       %s
     </div>
+
+    %s
 
     <div style="margin-top:24px;padding-top:16px;border-top:1px solid #1a2540;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;font-size:0.85rem;">
       <span style="color:#64748b;">TN24 %s செய்திகள் உடனுக்குடன் 24x7</span>
@@ -1614,7 +1642,9 @@ func (h *PortalHandler) injectCategoryPageContent(ctx context.Context, baseHTML 
 		html.EscapeString(category),
 		html.EscapeString(category), html.EscapeString(taName),
 		html.EscapeString(desc),
+		overviewAndLinks,
 		articlesGridContent,
+		visibleFAQs,
 		html.EscapeString(category),
 	)
 
@@ -1636,8 +1666,8 @@ func (h *PortalHandler) injectDistrictMetadata(baseHTML string, district string,
 	slug := districtToSlug(district)
 	pageURL := fmt.Sprintf("%s://%s/district/%s", scheme, host, slug)
 
-	title := fmt.Sprintf("%s News Today – Latest %s Tamil News (%s) | TN24", html.EscapeString(district), html.EscapeString(district), html.EscapeString(taName))
-	desc := fmt.Sprintf("%s செய்திகள்: Latest %s news in Tamil (%s) including breaking news, politics, crime, education, traffic and important local updates from TN24.", html.EscapeString(taName), html.EscapeString(district), html.EscapeString(taName))
+	title, rawDesc := buildDistrictTitleAndDesc(district, taName)
+	desc := html.EscapeString(rawDesc)
 
 	reTitle := regexp.MustCompile(`(?i)<title>.*?</title>`)
 	baseHTML = reTitle.ReplaceAllString(baseHTML, "<title>"+title+"</title>")
@@ -1675,8 +1705,8 @@ func (h *PortalHandler) injectCategoryMetadata(baseHTML string, category string,
 	}
 	pageURL := fmt.Sprintf("%s://%s/category/%s", scheme, host, slug)
 
-	title := fmt.Sprintf("Tamil Nadu %s News – Latest %s News (%s) | TN24", html.EscapeString(category), html.EscapeString(category), html.EscapeString(taName))
-	desc := fmt.Sprintf("%s செய்திகள்: Latest Tamil Nadu %s news in Tamil (%s). Breaking updates, news coverage and analysis from across Tamil Nadu on TN24.", html.EscapeString(taName), strings.ToLower(category), html.EscapeString(taName))
+	title, rawDesc := buildCategoryTitleAndDesc(category, taName, slug)
+	desc := html.EscapeString(rawDesc)
 
 	reTitle := regexp.MustCompile(`(?i)<title>.*?</title>`)
 	baseHTML = reTitle.ReplaceAllString(baseHTML, "<title>"+title+"</title>")
@@ -1706,19 +1736,82 @@ func (h *PortalHandler) injectViralMetadata(baseHTML string, r *http.Request) st
 		host = r.Host
 	}
 	pageURL := fmt.Sprintf("%s://%s/?viral=true", scheme, host)
-	title := "Trending Tamil News | வைரல் செய்திகள் &amp; டிரெண்டிங் வீடியோக்கள் 24x7 | TN24"
-	desc := "தமிழ்நாட்டின் அதிக கவனம்பெற்ற வைரல் செய்திகள், டிரெண்டிங் வீடியோக்கள் மற்றும் அதிவேக பிரேக்கிங் தகவல்கள் — TN24"
+	title := "Trending Tamil News Today – வைரல் செய்திகள் &amp; டிரெண்டிங் வீடியோக்கள் 24x7 | TN24"
+	desc := "Trending Tamil Nadu News (வைரல் செய்திகள்): Watch & read today's most-shared Tamil viral stories, breaking videos, political developments & district updates 24x7 on TN24."
 
 	reTitle := regexp.MustCompile(`(?i)<title>.*?</title>`)
 	baseHTML = reTitle.ReplaceAllString(baseHTML, "<title>"+title+"</title>")
 
 	reDesc := regexp.MustCompile(`(?i)<meta name="description" content=".*?">`)
-	baseHTML = reDesc.ReplaceAllString(baseHTML, `<meta name="description" content="`+desc+`">`)
+	baseHTML = reDesc.ReplaceAllString(baseHTML, `<meta name="description" content="`+html.EscapeString(desc)+`">`)
 
 	reCanonical := regexp.MustCompile(`(?i)<link rel="canonical" href=".*?">`)
 	baseHTML = reCanonical.ReplaceAllString(baseHTML, fmt.Sprintf(`<link rel="canonical" href="%s">`, pageURL))
 
 	return baseHTML
+}
+
+func (h *PortalHandler) injectViralArchiveContent(ctx context.Context, baseHTML string) string {
+	if h.conn == nil {
+		return baseHTML
+	}
+	qctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+
+	rows, err := h.conn.Query(qctx, `
+		SELECT c.id::text, c.title, COALESCE(s.body, c.description, ''),
+		       COALESCE(d.name, 'Tamil Nadu'), COALESCE(cat.name, 'News'),
+		       COALESCE(c.published_at, c.created_at), COALESCE(c.slug, '')
+		FROM content c
+		LEFT JOIN districts d ON c.district_id = d.id
+		LEFT JOIN categories cat ON c.category_id = cat.id
+		LEFT JOIN stories s ON c.id = s.content_id
+		WHERE c.status = 'PUBLISHED'
+		  AND LENGTH(COALESCE(s.body, c.description, '')) >= 120
+		ORDER BY COALESCE(c.is_viral, false) DESC, COALESCE(c.published_at, c.created_at) DESC
+		LIMIT 10
+	`)
+	if err != nil {
+		return baseHTML
+	}
+	defer rows.Close()
+
+	var cards strings.Builder
+	seen := make(map[string]bool)
+	for rows.Next() {
+		var id, title, desc, dist, cat, slug string
+		var pubAt time.Time
+		if err := rows.Scan(&id, &title, &desc, &dist, &cat, &pubAt, &slug); err == nil {
+			norm := scraper.NormalizeTitle(title)
+			if len([]rune(norm)) >= 8 && seen[norm] {
+				continue
+			}
+			seen[norm] = true
+			cleanT := html.EscapeString(cleanHeadlineForSEO(title))
+			cleanD := html.EscapeString(truncateCleanBoundary(scraper.CleanHTML(desc), 190))
+			path := articlePath(slug, id)
+			cards.WriteString(fmt.Sprintf(`
+      <article style="background:#111e30;border:1px solid #1e2d42;border-radius:8px;padding:16px;">
+        <div style="font-size:0.75rem;color:#f97316;font-weight:700;margin-bottom:6px;">🔥 %s &bull; %s</div>
+        <h2 style="font-size:1.02rem;font-weight:700;margin:0 0 8px;"><a href="%s" style="color:#f8fafc;text-decoration:none;">%s</a></h2>
+        <p style="font-size:0.85rem;color:#94a3b8;line-height:1.6;margin:0;">%s</p>
+      </article>`, html.EscapeString(dist), html.EscapeString(cat), path, cleanT, cleanD))
+		}
+	}
+	if cards.Len() == 0 {
+		return baseHTML
+	}
+
+	ssrViral := fmt.Sprintf(`<section id="viral-crawler-ssr" style="background:#080f1c;border-top:3px solid #f97316;padding:20px;color:#e2e8f0;">
+  <div style="max-width:1100px;margin:0 auto;">
+    <h1 style="font-size:1.5rem;font-weight:800;color:#fff;margin:0 0 8px;">🔥 Trending Tamil Nadu News – தமிழ்நாடு வைரல் செய்திகள்</h1>
+    <p style="font-size:0.9rem;color:#94a3b8;margin:0 0 16px;">Most-read Tamil Nadu viral developments, breaking video stories, and top district headlines curated 24x7 by TN24.</p>
+    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px;">%s</div>
+  </div>
+</section>`, cards.String())
+
+	baseHTML = removeHomepageH1(baseHTML)
+	return strings.Replace(baseHTML, "<body>", "<body>"+ssrViral, 1)
 }
 
 func (h *PortalHandler) injectSearchMetadata(baseHTML string, q string, r *http.Request) string {
@@ -1749,66 +1842,95 @@ func (h *PortalHandler) injectSearchMetadata(baseHTML string, q string, r *http.
 // and the AdSense review crawler see substantial unique text even without
 // executing JavaScript — a key requirement to clear "Low value content".
 func (h *PortalHandler) injectHomepageArchiveContent(ctx context.Context, baseHTML string) string {
-	if h.conn == nil {
-		return baseHTML
-	}
-	qctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-
-	rows, err := h.conn.Query(qctx, `
-		SELECT c.id::text, c.title, COALESCE(c.description, ''),
-		       COALESCE(d.name, 'Tamil Nadu'), COALESCE(cat.name, 'News'),
-		       COALESCE(c.published_at, c.created_at), COALESCE(c.source_url, ''),
-		       COALESCE(c.slug, '')
-		FROM content c
-		LEFT JOIN districts d ON c.district_id = d.id
-		LEFT JOIN categories cat ON c.category_id = cat.id
-		WHERE c.status = 'PUBLISHED'
-		  AND COALESCE(c.published_at, c.created_at) >= NOW() - interval '90 days'
-		  AND LENGTH(COALESCE(c.description, '')) >= 200
-		ORDER BY COALESCE(c.published_at, c.created_at) DESC
-		LIMIT 12
-	`)
-	if err != nil {
-		return baseHTML
-	}
-	defer rows.Close()
+	hpFAQs := buildHomepageFAQItems()
+	hpFAQSchema := marshalFAQSchemaJSON(hpFAQs)
 
 	type hpArticle struct {
 		id, slug, title, desc, district, cat, source string
 		pubAt                                       time.Time
 	}
 	var articles []hpArticle
-	for rows.Next() {
-		var a hpArticle
-		if err := rows.Scan(&a.id, &a.title, &a.desc, &a.district, &a.cat, &a.pubAt, &a.source, &a.slug); err == nil {
-			articles = append(articles, a)
+	var hubList []hubListItem
+
+	if h.conn != nil {
+		qctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+
+		rows, err := h.conn.Query(qctx, `
+			SELECT c.id::text, c.title, COALESCE(s.body, c.description, ''),
+			       COALESCE(d.name, 'Tamil Nadu'), COALESCE(cat.name, 'News'),
+			       COALESCE(c.published_at, c.created_at), COALESCE(c.source_url, ''),
+			       COALESCE(c.slug, '')
+			FROM content c
+			LEFT JOIN districts d ON c.district_id = d.id
+			LEFT JOIN categories cat ON c.category_id = cat.id
+			LEFT JOIN stories s ON c.id = s.content_id
+			WHERE c.status = 'PUBLISHED'
+			  AND COALESCE(c.published_at, c.created_at) >= NOW() - interval '90 days'
+			  AND LENGTH(COALESCE(s.body, c.description, '')) >= 200
+			ORDER BY COALESCE(c.published_at, c.created_at) DESC
+			LIMIT 18
+		`)
+		if err == nil {
+			defer rows.Close()
+			seenTitles := make(map[string]bool)
+			seenURLs := make(map[string]bool)
+			for rows.Next() {
+				var a hpArticle
+				if err := rows.Scan(&a.id, &a.title, &a.desc, &a.district, &a.cat, &a.pubAt, &a.source, &a.slug); err == nil {
+					norm := scraper.NormalizeTitle(a.title)
+					if len([]rune(norm)) >= 8 {
+						if seenTitles[norm] {
+							continue
+						}
+						seenTitles[norm] = true
+					}
+					canonSrc := scraper.CanonicalizeURL(a.source)
+					if canonSrc != "" && canonSrc != "http://" && canonSrc != "https://" {
+						if seenURLs[canonSrc] {
+							continue
+						}
+						seenURLs[canonSrc] = true
+					}
+					articles = append(articles, a)
+					hubList = append(hubList, hubListItem{
+						Title: cleanHeadlineForSEO(a.title),
+						URL:   articlePath(a.slug, a.id),
+					})
+					if len(articles) >= 12 {
+						break
+					}
+				}
+			}
 		}
 	}
-	if len(articles) == 0 {
-		return baseHTML
-	}
+
+	collectionSchema := buildCollectionItemListJSONLD(
+		"https://www.tn24.in/",
+		"TN24 – Latest Tamil News & Tamil Nadu 38 Districts News",
+		"Verified 24x7 Tamil Nadu news across all 38 districts — politics, civic & TNPSC, gold rate & business, cinema, sports, and technology.",
+		hubList,
+	)
+	baseHTML = strings.Replace(baseHTML, "</head>", fmt.Sprintf(`<script type="application/ld+json">%s</script><script type="application/ld+json">%s</script></head>`, hpFAQSchema, collectionSchema), 1)
 
 	var sb strings.Builder
 	sb.WriteString(`<section id="homepage-archive-ssr" itemscope itemtype="https://schema.org/CollectionPage" style="background:#f8fafc;border-top:3px solid #1557bf;padding:24px 20px 28px;font-family:'Segoe UI',system-ui,Arial,sans-serif;">`)
 	sb.WriteString(`<div style="max-width:1100px;margin:0 auto;">`)
 	sb.WriteString(`<h2 style="font-size:1.4rem;font-weight:800;color:#0f172a;margin:0 0 6px;">Latest Tamil Nadu News — சமீபத்திய தமிழ்நாடு செய்திகள்</h2>`)
-	sb.WriteString(`<p style="font-size:0.92rem;color:#475569;line-height:1.6;margin:0 0 20px;">TN24 editorial desk curates verified district-level reporting from across all 38 Tamil Nadu districts — politics, civic affairs, business, cinema, sports and technology — updated round the clock in Tamil and English.</p>`)
-	sb.WriteString(`<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:16px;">`)
-	for _, a := range articles {
-		cleanTitle := html.EscapeString(strings.TrimSpace(scraper.CleanHTML(a.title)))
-		if cleanTitle == "" {
-			continue
-		}
-		cleanDesc := strings.TrimSpace(scraper.CleanHTML(a.desc))
-		cleanDesc = strings.Join(strings.Fields(cleanDesc), " ")
-		runes := []rune(cleanDesc)
-		if len(runes) > 220 {
-			cleanDesc = string(runes[:220]) + "..."
-		}
-		cleanDescEscaped := html.EscapeString(cleanDesc)
-		sourceDomain := sourceDomainForDisplay(a.source)
-		sb.WriteString(fmt.Sprintf(`
+	sb.WriteString(`<p style="font-size:0.92rem;color:#475569;line-height:1.6;margin:0 0 20px;">TN24 editorial desk curates verified district-level reporting from across all 38 Tamil Nadu districts — politics, civic &amp; TNPSC updates, business &amp; gold rates, cinema, sports and technology — updated round the clock in Tamil and English.</p>`)
+
+	if len(articles) > 0 {
+		sb.WriteString(`<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:16px;">`)
+		for _, a := range articles {
+			cleanTitle := html.EscapeString(cleanHeadlineForSEO(a.title))
+			if cleanTitle == "" {
+				continue
+			}
+			cleanDesc := truncateCleanBoundary(scraper.CleanHTML(a.desc), 220)
+			cleanDescEscaped := html.EscapeString(cleanDesc)
+			sourceDomain := sourceDomainForDisplay(a.source)
+			path := articlePath(a.slug, a.id)
+			sb.WriteString(fmt.Sprintf(`
         <article itemprop="hasPart" itemscope itemtype="https://schema.org/NewsArticle" style="background:#ffffff;border:1px solid #e2e8f0;border-radius:8px;padding:16px;display:flex;flex-direction:column;gap:10px;">
           <div style="font-size:0.75rem;color:#1557bf;font-weight:700;">%s &bull; %s</div>
           <h3 itemprop="headline" style="font-size:1.02rem;font-weight:800;line-height:1.4;margin:0;">
@@ -1820,21 +1942,24 @@ func (h *PortalHandler) injectHomepageArchiveContent(ctx context.Context, baseHT
             <a href="%s" style="color:#ef3e36;font-weight:700;text-decoration:none;">முழு செய்தி →</a>
           </div>
         </article>`,
-			html.EscapeString(a.cat), html.EscapeString(a.district),
-			articlePath(a.slug, a.id), cleanTitle,
-			cleanDescEscaped,
-			a.pubAt.Format(time.RFC3339), a.pubAt.Format("02 Jan 2006"),
-			func() string {
-				if sourceDomain != "" {
-					return " • Source: " + html.EscapeString(sourceDomain)
-				}
-				return ""
-			}(),
-			articlePath(a.slug, a.id),
-		))
+				html.EscapeString(a.cat), html.EscapeString(a.district),
+				path, cleanTitle,
+				cleanDescEscaped,
+				a.pubAt.Format(time.RFC3339), a.pubAt.Format("02 Jan 2006"),
+				func() string {
+					if sourceDomain != "" {
+						return " • Source: " + html.EscapeString(sourceDomain)
+					}
+					return ""
+				}(),
+				path,
+			))
+		}
+		sb.WriteString(`</div>`)
 	}
-	sb.WriteString(`</div>`)
-	sb.WriteString(`<p style="font-size:0.82rem;color:#64748b;margin:16px 0 0;">Explore by district: <a href="/district/chennai" style="color:#1557bf;">Chennai</a> • <a href="/district/madurai" style="color:#1557bf;">Madurai</a> • <a href="/district/coimbatore" style="color:#1557bf;">Coimbatore</a> • <a href="/district/tiruchirappalli" style="color:#1557bf;">Trichy</a> • <a href="/district/salem" style="color:#1557bf;">Salem</a> — or browse <a href="/category/politics" style="color:#1557bf;">Politics</a>, <a href="/category/sports" style="color:#1557bf;">Sports</a>, <a href="/category/entertainment" style="color:#1557bf;">Cinema</a>.</p>`)
+
+	sb.WriteString(renderAll38DistrictsAndCategoriesDirectory())
+	sb.WriteString(renderVisibleFAQSection("TN24 News — அடிக்கடி கேட்கப்படும் கேள்விகள் | Frequently Asked Questions", hpFAQs, false))
 	sb.WriteString(`</div></section>`)
 
 	return strings.Replace(baseHTML, "<footer", sb.String()+"<footer", 1)
@@ -1883,7 +2008,7 @@ func (h *PortalHandler) HandleRSSFeed(w http.ResponseWriter, r *http.Request) {
 
 	if h.conn != nil {
 		rows, err := h.conn.Query(r.Context(), `
-			SELECT c.id::text, c.title, COALESCE(c.description, ''),
+			SELECT c.id::text, c.title, COALESCE(s.body, c.description, ''),
 			       COALESCE(vl.thumbnail_url, s.single_photo_url, (p.photo_urls)[1], ''),
 			       COALESCE(d.name, 'Tamil Nadu'), COALESCE(cat.name, 'News'),
 			       COALESCE(c.published_at, c.created_at),
@@ -1895,16 +2020,26 @@ func (h *PortalHandler) HandleRSSFeed(w http.ResponseWriter, r *http.Request) {
 			LEFT JOIN districts d ON c.district_id = d.id
 			LEFT JOIN categories cat ON c.category_id = cat.id
 			WHERE c.status = 'PUBLISHED'
+			  AND LENGTH(COALESCE(s.body, c.description, '')) >= 120
 			ORDER BY COALESCE(c.published_at, c.created_at) DESC
-			LIMIT 50
+			LIMIT 75
 		`)
 		if err == nil {
 			defer rows.Close()
+			seenTitles := make(map[string]bool)
+			emitted := 0
 			for rows.Next() {
 				var id, title, desc, thumb, district, cat, slug string
 				var pubAt time.Time
 				if err := rows.Scan(&id, &title, &desc, &thumb, &district, &cat, &pubAt, &slug); err == nil {
-					cleanTitle := html.EscapeString(strings.TrimSpace(scraper.CleanHTML(title)))
+					norm := scraper.NormalizeTitle(title)
+					if len([]rune(norm)) >= 8 {
+						if seenTitles[norm] {
+							continue
+						}
+						seenTitles[norm] = true
+					}
+					cleanTitle := html.EscapeString(cleanHeadlineForSEO(title))
 					cleanDesc := html.EscapeString(strings.TrimSpace(scraper.CleanHTML(desc)))
 					postURL := articleURL(base, slug, id)
 					if strings.TrimSpace(thumb) == "" {
@@ -1925,6 +2060,10 @@ func (h *PortalHandler) HandleRSSFeed(w http.ResponseWriter, r *http.Request) {
 						sb.WriteString(fmt.Sprintf("      <media:content url=\"%s\" medium=\"image\"/>\n", html.EscapeString(thumb)))
 					}
 					sb.WriteString("    </item>\n")
+					emitted++
+					if emitted >= 50 {
+						break
+					}
 				}
 			}
 		}
@@ -2059,7 +2198,7 @@ func (h *PortalHandler) HandlePortalFeed(w http.ResponseWriter, r *http.Request)
 		LEFT JOIN user_profiles up ON u.id = up.user_id
 		WHERE %s
 		ORDER BY COALESCE(c.published_at, c.created_at) DESC, c.id DESC
-		LIMIT 80
+		LIMIT 40
 	`, whereSQL)
 
 	rows, err := h.conn.Query(ctx, query, args...)
@@ -2092,8 +2231,11 @@ func (h *PortalHandler) HandlePortalFeed(w http.ResponseWriter, r *http.Request)
 				it.Slug = scraper.GenerateArticleSlug(it.Title, it.ID)
 			}
 			it.Title = scraper.CleanHTML(it.Title)
-			it.Description = sanitizeEditorialDescription(scraper.CleanHTML(it.Description), it.Title, it.District)
-			it.Language = scraper.DetectLanguage(it.Title + " " + it.Description)
+			fullDesc := sanitizeEditorialDescription(scraper.CleanHTML(it.Description), it.Title, it.District)
+			it.Language = scraper.DetectLanguage(it.Title + " " + fullDesc)
+			// Return a compact preview snippet in the feed listing to keep outbound bandwidth minimal.
+			// Full article text is loaded on demand from /api/portal/post?id=<id> or SSR /news/<slug>.
+			it.Description = truncateCleanBoundary(fullDesc, 240)
 			if it.IsViral {
 				viralCount++
 			}
@@ -2279,8 +2421,9 @@ func (h *PortalHandler) HandlePortalFeed(w http.ResponseWriter, r *http.Request)
 		if err == nil {
 			it.ID = fmtUUID(cid)
 			it.Title = scraper.CleanHTML(it.Title)
-			it.Description = scraper.CleanHTML(it.Description)
-			it.Language = scraper.DetectLanguage(it.Title + " " + it.Description)
+			fullDesc := scraper.CleanHTML(it.Description)
+			it.Language = scraper.DetectLanguage(it.Title + " " + fullDesc)
+			it.Description = truncateCleanBoundary(fullDesc, 240)
 			if strings.TrimSpace(it.Thumbnail) == "" {
 				it.Thumbnail = scraper.GetFallbackImageWithPerson(it.Title, it.District, it.Category)
 			}
@@ -2377,6 +2520,7 @@ func (h *PortalHandler) HandlePortalFeed(w http.ResponseWriter, r *http.Request)
 	resp.Events = GenerateRealtimeTNEvents(time.Now())
 
 	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "public, max-age=60, s-maxage=120, stale-while-revalidate=300")
 	w.WriteHeader(http.StatusOK)
 	_ = json.NewEncoder(w).Encode(map[string]interface{}{
 		"success": true,
@@ -2569,9 +2713,12 @@ func (h *PortalHandler) HandleBrandAssets(w http.ResponseWriter, r *http.Request
 			<text x="53" y="44" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-weight="700" font-size="7.5" fill="#94a3b8" letter-spacing="1.2">24/7 TAMIL NADU NEWS</text>
 		</svg>`))
 	case "tn24-profile.jpg", "profile.jpg":
-		w.Header().Set("Content-Type", "image/jpeg")
-		http.ServeFile(w, r, "/Users/rahamathalikhan/Documents/tn-now/tn24_social_profile_logo.jpg")
-		return
+		if jpgPath := resolveBrandProfileImagePath(); jpgPath != "" {
+			w.Header().Set("Content-Type", "image/jpeg")
+			http.ServeFile(w, r, jpgPath)
+			return
+		}
+		fallthrough
 	case "tn24-profile.svg", "profile.svg":
 		_, _ = w.Write([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
 			<defs>
@@ -3085,31 +3232,60 @@ func (h *PortalHandler) HandleSitemapXML(w http.ResponseWriter, r *http.Request)
 `, base, d, dMod))
 	}
 
-	// Dynamic Published Articles (Top 1000 recent articles)
+	// Dynamic Published Articles (Top 1000 unique, non-thin articles)
 	if h.conn != nil {
 		rows, err := h.conn.Query(r.Context(), `
-			SELECT c.id::text, COALESCE(c.slug, ''), COALESCE(c.published_at, c.created_at), c.title
+			SELECT c.id::text, COALESCE(c.slug, ''), COALESCE(c.published_at, c.created_at), c.title, COALESCE(c.source_url, '')
 			FROM content c
+			LEFT JOIN stories s ON c.id = s.content_id
 			WHERE c.status = 'PUBLISHED'
+			  AND LENGTH(COALESCE(s.body, c.description, '')) >= 120
 			ORDER BY COALESCE(c.published_at, c.created_at) DESC
-			LIMIT 1000
+			LIMIT 1200
 		`)
 		if err == nil {
 			defer rows.Close()
+			seenSlugs := make(map[string]bool)
+			seenTitles := make(map[string]bool)
+			seenSources := make(map[string]bool)
+			emitted := 0
 			for rows.Next() {
-				var aID, aSlug, aTitle string
+				var aID, aSlug, aTitle, aSource string
 				var aMod time.Time
-				if err := rows.Scan(&aID, &aSlug, &aMod, &aTitle); err == nil {
+				if err := rows.Scan(&aID, &aSlug, &aMod, &aTitle, &aSource); err == nil {
+					normT := scraper.NormalizeTitle(aTitle)
+					if len([]rune(normT)) >= 8 {
+						if seenTitles[normT] {
+							continue
+						}
+						seenTitles[normT] = true
+					}
+					canonSrc := scraper.CanonicalizeURL(aSource)
+					if canonSrc != "" && canonSrc != "http://" && canonSrc != "https://" {
+						if seenSources[canonSrc] {
+							continue
+						}
+						seenSources[canonSrc] = true
+					}
 					if aSlug == "" && aTitle != "" {
 						aSlug = scraper.GenerateArticleSlug(aTitle, aID)
 					}
+					loc := articleURL(base, aSlug, aID)
+					if seenSlugs[loc] {
+						continue
+					}
+					seenSlugs[loc] = true
 					sb.WriteString(fmt.Sprintf(`    <url>
         <loc>%s</loc>
         <lastmod>%s</lastmod>
         <changefreq>daily</changefreq>
         <priority>0.75</priority>
     </url>
-`, articleURL(base, aSlug, aID), aMod.Format("2006-01-02")))
+`, loc, aMod.Format("2006-01-02")))
+					emitted++
+					if emitted >= 1000 {
+						break
+					}
 				}
 			}
 		}
@@ -3120,7 +3296,7 @@ func (h *PortalHandler) HandleSitemapXML(w http.ResponseWriter, r *http.Request)
 }
 
 // HandleNewsSitemapXML serves Google News specific sitemap (/sitemap-news.xml)
-// with articles from the last 48 hours per Google News sitemap specifications.
+// with unique, non-thin articles from the last 48 hours per Google News sitemap specifications.
 func (h *PortalHandler) HandleNewsSitemapXML(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/xml; charset=utf-8")
 	w.Header().Set("Cache-Control", "public, max-age=1800")
@@ -3141,20 +3317,35 @@ func (h *PortalHandler) HandleNewsSitemapXML(w http.ResponseWriter, r *http.Requ
 		rows, err := h.conn.Query(r.Context(), `
 			SELECT c.id::text, c.title, COALESCE(c.language, 'ta'), COALESCE(c.published_at, c.created_at), COALESCE(c.slug, '')
 			FROM content c
+			LEFT JOIN stories s ON c.id = s.content_id
 			WHERE c.status = 'PUBLISHED'
 			  AND COALESCE(c.published_at, c.created_at) >= NOW() - INTERVAL '48 hours'
+			  AND LENGTH(COALESCE(s.body, c.description, '')) >= 120
 			ORDER BY COALESCE(c.published_at, c.created_at) DESC
-			LIMIT 250
+			LIMIT 300
 		`)
 		if err == nil {
 			defer rows.Close()
+			seenTitles := make(map[string]bool)
+			seenLocs := make(map[string]bool)
+			emitted := 0
 			for rows.Next() {
 				var aID, aTitle, aLang, aSlug string
 				var aPub time.Time
 				if err := rows.Scan(&aID, &aTitle, &aLang, &aPub, &aSlug); err == nil {
-					cleanTitle := scraper.CleanHTML(aTitle)
-					cleanTitle = strings.TrimSpace(cleanTitle)
-					cleanTitle = html.EscapeString(cleanTitle)
+					normT := scraper.NormalizeTitle(aTitle)
+					if len([]rune(normT)) >= 8 {
+						if seenTitles[normT] {
+							continue
+						}
+						seenTitles[normT] = true
+					}
+					loc := articleURL(base, aSlug, aID)
+					if seenLocs[loc] {
+						continue
+					}
+					seenLocs[loc] = true
+					cleanTitle := html.EscapeString(cleanHeadlineForSEO(aTitle))
 					if aLang == "" {
 						aLang = "ta"
 					}
@@ -3169,7 +3360,11 @@ func (h *PortalHandler) HandleNewsSitemapXML(w http.ResponseWriter, r *http.Requ
             <news:title>%s</news:title>
         </news:news>
     </url>
-`, articleURL(base, aSlug, aID), aLang, aPub.Format(time.RFC3339), cleanTitle))
+`, loc, aLang, aPub.Format(time.RFC3339), cleanTitle))
+					emitted++
+					if emitted >= 250 {
+						break
+					}
 				}
 			}
 		}
@@ -3199,16 +3394,17 @@ func (h *PortalHandler) HandleVideoSitemapXML(w http.ResponseWriter, r *http.Req
 
 	if h.conn != nil {
 		rows, err := h.conn.Query(r.Context(), `
-			SELECT c.id::text, c.title, COALESCE(c.description, ''),
+			SELECT c.id::text, c.title, COALESCE(s.body, c.description, ''),
 			       COALESCE(vl.thumbnail_url, s.single_photo_url, (p.photo_urls)[1], ''),
 			       COALESCE(vl.platform, ''), COALESCE(vl.external_video_id, ''),
 			       COALESCE(vl.canonical_url, c.source_url, ''), COALESCE(vl.duration_seconds, 0),
 			       COALESCE(c.published_at, c.created_at),
-			       COALESCE(c.slug, '')
+			       COALESCE(c.slug, ''), COALESCE(d.name, 'Tamil Nadu')
 			FROM content c
 			LEFT JOIN video_links vl ON c.id = vl.content_id
 			LEFT JOIN stories s ON c.id = s.content_id
 			LEFT JOIN photos p ON c.id = p.content_id
+			LEFT JOIN districts d ON c.district_id = d.id
 			WHERE c.status = 'PUBLISHED'
 			  AND (
 			      (vl.external_video_id IS NOT NULL AND vl.external_video_id != '')
@@ -3223,11 +3419,12 @@ func (h *PortalHandler) HandleVideoSitemapXML(w http.ResponseWriter, r *http.Req
 		`)
 		if err == nil {
 			defer rows.Close()
+			seenVideos := make(map[string]bool)
 			for rows.Next() {
-				var aID, aTitle, aDesc, aThumb, aPlatform, aVidID, aVidURL, aSlug string
+				var aID, aTitle, aDesc, aThumb, aPlatform, aVidID, aVidURL, aSlug, aDist string
 				var aDuration int
 				var aPub time.Time
-				if err := rows.Scan(&aID, &aTitle, &aDesc, &aThumb, &aPlatform, &aVidID, &aVidURL, &aDuration, &aPub, &aSlug); err == nil {
+				if err := rows.Scan(&aID, &aTitle, &aDesc, &aThumb, &aPlatform, &aVidID, &aVidURL, &aDuration, &aPub, &aSlug, &aDist); err == nil {
 					if aVidID == "" && aVidURL != "" {
 						aVidID = scraper.ExtractYouTubeID(aVidURL)
 					}
@@ -3252,16 +3449,15 @@ func (h *PortalHandler) HandleVideoSitemapXML(w http.ResponseWriter, r *http.Req
 						playerLoc = aVidURL
 					}
 
-					if playerLoc == "" {
+					if playerLoc == "" || seenVideos[playerLoc] {
 						continue
 					}
+					seenVideos[playerLoc] = true
 
-					cleanTitle := html.EscapeString(scraper.CleanHTML(aTitle))
-					cleanDesc := scraper.CleanHTML(aDesc)
-					if len([]rune(cleanDesc)) > 200 {
-						cleanDesc = string([]rune(cleanDesc)[:200]) + "..."
-					}
-					cleanDesc = html.EscapeString(cleanDesc)
+					cleanTitleRaw := cleanHeadlineForSEO(aTitle)
+					cleanTitle := html.EscapeString(cleanTitleRaw)
+					cleanDescRaw := sanitizeEditorialDescription(scraper.CleanHTML(aDesc), cleanTitleRaw, aDist)
+					cleanDesc := html.EscapeString(truncateCleanBoundary(cleanDescRaw, 190))
 					if cleanDesc == "" {
 						cleanDesc = cleanTitle
 					}
@@ -3613,6 +3809,7 @@ func renderStaticPageWithCanonical(title, heading, metaDesc, bodyHTML, canonical
 <meta name="keywords" content="tn 24, news tamil 24x7 live, tamil nadu news, news live tamilnadu, தமிழ் செய்திகள், today news in tamil, news tamil today, tamil news online, latest tamil news, tamil nadu news in tamil, news tamil nadu">
 <meta name="robots" content="index, follow">
 <link rel="canonical" href="` + canonicalURL + `">
+<script type="application/ld+json">` + buildStaticPageStructuredData(title, metaDesc, canonicalURL) + `</script>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body { font-family: 'Segoe UI', Arial, sans-serif; background: #0f0f0f; color: #e0e0e0; line-height: 1.8; }
@@ -3665,8 +3862,6 @@ func renderStaticPageWithCanonical(title, heading, metaDesc, bodyHTML, canonical
   ` + bodyHTML + `
   <!-- Google AdSense Ad Unit -->
   <div style="margin: 32px auto 16px; text-align: center; max-width: 100%; overflow: hidden;">
-    <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-1894301748406603"
-         crossorigin="anonymous"></script>
     <!-- ad unit -->
     <ins class="adsbygoogle"
          style="display:block"

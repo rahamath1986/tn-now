@@ -1,6 +1,8 @@
 package middleware
 
 import (
+	"compress/gzip"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -73,5 +75,52 @@ func TestCORSMiddleware(t *testing.T) {
 
 	if rr.Header().Get("Access-Control-Allow-Origin") != "" {
 		t.Errorf("Expected Access-Control-Allow-Origin to be empty, got %s", rr.Header().Get("Access-Control-Allow-Origin"))
+	}
+}
+
+func TestCompressMiddleware(t *testing.T) {
+	payload := strings.Repeat("TN24 Tamil Nadu News 24x7 Live Coverage — ", 200)
+	handler := Compress(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write([]byte(payload))
+	}))
+
+	// 1. With Accept-Encoding: gzip -> compressed response
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.Header.Set("Accept-Encoding", "gzip, deflate, br")
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, req)
+
+	if rr.Header().Get("Content-Encoding") != "gzip" {
+		t.Fatalf("expected Content-Encoding: gzip, got %q", rr.Header().Get("Content-Encoding"))
+	}
+	if !strings.Contains(rr.Header().Get("Vary"), "Accept-Encoding") {
+		t.Errorf("expected Vary: Accept-Encoding header")
+	}
+	if rr.Body.Len() >= len(payload)/2 {
+		t.Errorf("expected compressed payload (< %d bytes), got %d bytes", len(payload)/2, rr.Body.Len())
+	}
+
+	gr, err := gzip.NewReader(rr.Body)
+	if err != nil {
+		t.Fatalf("failed to read gzip body: %v", err)
+	}
+	defer gr.Close()
+	decompressed, err := io.ReadAll(gr)
+	if err != nil || string(decompressed) != payload {
+		t.Errorf("decompressed payload mismatch")
+	}
+
+	// 2. Binary image (image/jpeg) -> should NOT be gzipped
+	imgHandler := Compress(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "image/jpeg")
+		_, _ = w.Write([]byte("raw-jpeg-bytes"))
+	}))
+	reqImg := httptest.NewRequest(http.MethodGet, "/assets/brand/tn24-profile.jpg", nil)
+	reqImg.Header.Set("Accept-Encoding", "gzip")
+	rrImg := httptest.NewRecorder()
+	imgHandler.ServeHTTP(rrImg, reqImg)
+	if rrImg.Header().Get("Content-Encoding") != "" {
+		t.Errorf("expected binary image/jpeg not to be gzip-encoded, got %q", rrImg.Header().Get("Content-Encoding"))
 	}
 }

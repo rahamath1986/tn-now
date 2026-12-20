@@ -990,5 +990,171 @@ func TestPhaseB_UIUsesGetArticleHref(t *testing.T) {
 	}
 }
 
+// ═══════════════════════════════════════════════════════════════
+// PRIORITY 1, 2 & 3 RANKING, CTR, FAQ, SCHEMA & THIN-CONTENT TESTS
+// ═══════════════════════════════════════════════════════════════
+
+func TestPriority1_InternalLinkingAnd38DistrictDirectory(t *testing.T) {
+	h := NewPortalHandler(nil, nil)
+
+	// 1. Homepage SSR contains 1-click directory for all 38 districts & 8 categories, and zero noindex /?q= footer leaks
+	reqHome := httptest.NewRequest(http.MethodGet, "/", nil)
+	recHome := httptest.NewRecorder()
+	h.HandlePortalPage(recHome, reqHome)
+	homeHTML := recHome.Body.String()
+
+	if strings.Contains(homeHTML, `href="/?q=`) {
+		t.Errorf("homepage footer should link trending topics to indexable canonical hubs instead of noindex /?q= search pages")
+	}
+	for _, slug := range []string{"chennai", "coimbatore", "madurai", "ariyalur", "mayiladuthurai", "tenkasi", "tirupathur"} {
+		if !strings.Contains(homeHTML, `/district/`+slug) {
+			t.Errorf("expected homepage SSR directory to link to /district/%s", slug)
+		}
+	}
+	for _, cat := range []string{"news", "politics", "civic", "business", "sports", "entertainment", "technical", "crime"} {
+		if !strings.Contains(homeHTML, `/category/`+cat) {
+			t.Errorf("expected homepage SSR directory to link to /category/%s", cat)
+		}
+	}
+
+	// 2. Article pages render regional peer district links + District/Category hub internal links
+	pubAt := time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC)
+	artHTML := h.InjectPostMetadataValues(
+		reqHome.Context(), RenderPortalPage(), "art-uuid-901",
+		"மதுரை மீனாட்சி அம்மன் கோயில் திருவிழா சிறப்பு ஏற்பாடுகள் - Dinamalar",
+		"மதுரை மீனாட்சி அம்மன் கோயில் திருவிழா சிறப்பு ஏற்பாடுகள். மதுரை மாநகராட்சி மற்றும் காவல்துறை சார்பில் பக்தர்களுக்கு விரிவான போக்குவரத்து மற்றும் குடிநீர் வசதிகள் செய்யப்பட்டுள்ளன.",
+		"https://www.tn24.in/thumb.jpg", "Madurai", "Civic", "ta",
+		pubAt, pubAt, "", "", "", 0, reqHome, "", "madurai-temple-arrangements-art901",
+	)
+	if !strings.Contains(artHTML, `/district/madurai`) || !strings.Contains(artHTML, `/category/civic`) {
+		t.Errorf("expected article SSR to include contextual internal links to /district/madurai and /category/civic")
+	}
+	if !strings.Contains(artHTML, `/district/tirunelveli`) && !strings.Contains(artHTML, `/district/dindigul`) {
+		t.Errorf("expected article SSR to include neighboring Southern region district internal links")
+	}
+}
+
+func TestPriority2_CTRTitlesAndCleanMetaDescriptions(t *testing.T) {
+	// 1. Third-party publisher branding suffix stripped from scraped headlines
+	cleaned := cleanHeadlineForSEO("சென்னையில் நாளை மெட்ரோ ரயில் கூடுதல் சேவை அறிவிப்பு - BBC News தமிழ்")
+	if strings.Contains(cleaned, "BBC") {
+		t.Errorf("expected third-party branding suffix stripped, got %q", cleaned)
+	}
+
+	// 2. Meta description strips leading headline repetition and cuts cleanly on word boundary
+	title := "Coimbatore Metro Rail Phase 2 Feasibility Report Submitted"
+	body := "Coimbatore Metro Rail Phase 2 Feasibility Report Submitted: Officials handed over the detailed urban mobility study covering Avinashi Road and Trichy Road corridors with estimated ridership projections for 2027."
+	meta := buildArticleMetaDescription(title, body, "Coimbatore", "Civic", "en")
+	if strings.HasPrefix(meta, title) {
+		t.Errorf("expected meta description not to repeat headline verbatim at start, got %q", meta)
+	}
+	if len([]rune(meta)) > 162 {
+		t.Errorf("expected meta description <= 162 runes, got %d (%q)", len([]rune(meta)), meta)
+	}
+
+	// 3. Bespoke category CTR meta descriptions accurately reflect each topic
+	_, businessDesc := buildCategoryTitleAndDesc("Business", "வணிகம்", "business")
+	if !strings.Contains(strings.ToLower(businessDesc), "gold") {
+		t.Errorf("expected Business category meta description to highlight gold/market coverage, got %q", businessDesc)
+	}
+	_, civicDesc := buildCategoryTitleAndDesc("Civic", "பொதுமக்கள் & நலம்", "civic")
+	if !strings.Contains(civicDesc, "TNPSC") {
+		t.Errorf("expected Civic category meta description to highlight TNPSC & public updates, got %q", civicDesc)
+	}
+}
+
+func TestPriority3_VisibleFAQsStructuredDataSpeedAndThinGuards(t *testing.T) {
+	h := NewPortalHandler(nil, nil)
+
+	// 1. Decorative marquee ticker must NOT emit duplicate NewsArticle microdata across pages
+	shell := RenderPortalPage()
+	if strings.Contains(shell, `class="tn24-news-card" itemscope itemtype="https://schema.org/NewsArticle"`) {
+		t.Errorf("expected decorative marquee ticker not to emit duplicate NewsArticle microdata")
+	}
+	// Only 1 adsbygoogle.js script tag in RenderPortalPage (duplicate body script downloads removed)
+	adScriptCount := strings.Count(shell, `pagead2.googlesyndication.com/pagead/js/adsbygoogle.js`)
+	if adScriptCount != 1 {
+		t.Errorf("expected exactly 1 adsbygoogle.js script load per page, found %d", adScriptCount)
+	}
+
+	// 2. District & Category pages render visible <details> FAQs matching FAQPage JSON-LD + CollectionPage JSON-LD
+	recDist := httptest.NewRecorder()
+	h.HandleDistrictPage(recDist, httptest.NewRequest(http.MethodGet, "/district/coimbatore", nil))
+	distBody := recDist.Body.String()
+	if !strings.Contains(distBody, `class="seo-visible-faqs"`) || !strings.Contains(distBody, "<details") {
+		t.Errorf("expected visible <details> FAQ section on district page matching FAQPage schema")
+	}
+	if !strings.Contains(distBody, `"@type":"CollectionPage"`) {
+		t.Errorf("expected CollectionPage JSON-LD on district page")
+	}
+
+	recCat := httptest.NewRecorder()
+	h.HandleCategoryPage(recCat, httptest.NewRequest(http.MethodGet, "/category/civic", nil))
+	catBody := recCat.Body.String()
+	if !strings.Contains(catBody, `class="seo-visible-faqs"`) || !strings.Contains(catBody, "TNPSC") {
+		t.Errorf("expected visible TNPSC-relevant FAQs on /category/civic")
+	}
+
+	// 3. Synthetic/empty unrewritten article stub without video gets noindex, follow + SpeakableSpecification
+	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
+	stubHTML := h.InjectPostMetadataValues(
+		nil, shell, "stub-1", "குறுஞ்செய்தி அறிவிப்பு",
+		"Report from https://example.com/item — Full coverage: https://example.com/item",
+		"https://www.tn24.in/thumb.jpg", "Salem", "News", "ta", now, now, "", "", "", 0, nil,
+	)
+	if !strings.Contains(stubHTML, `<meta name="robots" content="noindex, follow">`) {
+		t.Errorf("expected synthetic unrewritten stub article without video to have noindex, follow")
+	}
+	if !strings.Contains(stubHTML, `"SpeakableSpecification"`) {
+		t.Errorf("expected SpeakableSpecification in NewsArticle JSON-LD")
+	}
+
+	// 4. Thin auth screens (/login, /register) and 0-article author pages must carry noindex, follow
+	loginHTML := renderFrontAuthPageHTML(true)
+	if !strings.Contains(loginHTML, `<meta name="robots" content="noindex, follow">`) {
+		t.Errorf("expected /login to carry noindex, follow")
+	}
+	regHTML := renderFrontAuthPageHTML(false)
+	if !strings.Contains(regHTML, `<link rel="canonical" href="https://www.tn24.in/register">`) {
+		t.Errorf("expected /register to have self-referencing canonical URL")
+	}
+	emptyAuthorHTML := renderAuthorProfilePageHTML("new_user", "New User", "", "", 0, 0, 10, nil)
+	if !strings.Contains(emptyAuthorHTML, `<meta name="robots" content="noindex, follow">`) {
+		t.Errorf("expected 0-article author profile to carry noindex, follow")
+	}
+
+	// 5. Static pages include WebPage/AboutPage + BreadcrumbList JSON-LD and only 1 adsbygoogle.js script
+	recAbout := httptest.NewRecorder()
+	h.HandleAboutUs(recAbout, httptest.NewRequest(http.MethodGet, "/about", nil))
+	aboutBody := recAbout.Body.String()
+	if !strings.Contains(aboutBody, `"AboutPage"`) || !strings.Contains(aboutBody, `"BreadcrumbList"`) {
+		t.Errorf("expected AboutPage and BreadcrumbList JSON-LD on /about")
+	}
+	if strings.Count(aboutBody, `pagead2.googlesyndication.com/pagead/js/adsbygoogle.js`) != 1 {
+		t.Errorf("expected single adsbygoogle.js load on static /about page")
+	}
+
+	// 6. Live GSC fix: /?category=Events (ranking Pos 6.75 in GSC) redirects cleanly to /category/events (200 OK with Event schema), never 404
+	recEventsRedir := httptest.NewRecorder()
+	h.HandlePortalPage(recEventsRedir, httptest.NewRequest(http.MethodGet, "/?category=Events", nil))
+	if recEventsRedir.Code != http.StatusMovedPermanently || recEventsRedir.Header().Get("Location") != "/category/events" {
+		t.Errorf("expected 301 to /category/events for /?category=Events, got %d (%s)", recEventsRedir.Code, recEventsRedir.Header().Get("Location"))
+	}
+	recEventsHub := httptest.NewRecorder()
+	h.HandleCategoryPage(recEventsHub, httptest.NewRequest(http.MethodGet, "/category/events", nil))
+	if recEventsHub.Code != http.StatusOK || !strings.Contains(recEventsHub.Body.String(), `https://schema.org/Event`) {
+		t.Errorf("expected 200 OK with Event schema on /category/events, got %d", recEventsHub.Code)
+	}
+
+	// 7. Bandwidth guard: modal lazily loads full body from /api/portal/post?id= and defines src safely
+	if !strings.Contains(shell, "const src = getSourceDomain(item.sourceUrl);") {
+		t.Errorf("expected showArticleModal to define src via getSourceDomain before reading it")
+	}
+	if !strings.Contains(shell, "fullArticleCache") || !strings.Contains(shell, "/api/portal/post?id=") {
+		t.Errorf("expected showArticleModal to lazily fetch and cache full article bodies")
+	}
+}
+
+
 
 

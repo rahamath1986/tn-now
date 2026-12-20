@@ -227,11 +227,12 @@ func main() {
 	// Unified Rate Limiting struct
 	rateLimiter := middleware.NewRateLimiter(rdb)
 
-	// Chain middlewares: Recovery -> RequestID -> Logger -> CORS -> SecurityHeaders -> RateLimit
+	// Chain middlewares: Recovery -> RequestID -> Logger -> Compress -> CORS -> SecurityHeaders -> RateLimit
 	var handler http.Handler = mux
 	handler = rateLimiter.Limit(60, time.Minute)(handler) // 60 requests per minute limit
 	handler = middleware.SecurityHeaders(handler)
 	handler = middleware.CORS(cfg.CORSAllowedOrigins)(handler)
+	handler = middleware.Compress(handler)
 	handler = middleware.Logger(handler)
 	handler = middleware.RequestID(handler)
 	handler = middleware.Recovery(handler)

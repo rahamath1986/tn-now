@@ -40,19 +40,53 @@ var commonTamilWordReplacements = []struct {
 	{"கனமழை", "kanamazhai"},
 	{"வெள்ளம்", "vellam"},
 	{"புயல்", "puyal"},
+	{"திருப்பூரில்", "tiruppur"},
+	{"திருப்பூர்", "tiruppur"},
+	{"கரூர்", "karur"},
+	{"நாமக்கல்", "namakkal"},
+	{"கள்ளக்குறிச்சி", "kallakurichi"},
+	{"விழுப்புரம்", "villupuram"},
+	{"புதுக்கோட்டை", "pudukkottai"},
+	{"ராமநாதபுரம்", "ramanathapuram"},
+	{"மயிலாடுதுறை", "mayiladuthurai"},
+	{"சிவகங்கை", "sivagangai"},
+	{"விருதுநகர்", "virudhunagar"},
+	{"ராணிப்பேட்டை", "ranipet"},
+	{"தென்காசி", "tenkasi"},
+	{"நீலகிரி", "nilgiris"},
+	{"கிருஷ்ணகிரி", "krishnagiri"},
+	{"தருமபுரி", "dharmapuri"},
+	{"காஞ்சிபுரம்", "kanchipuram"},
+	{"செங்கல்பட்டு", "chengalpattu"},
+	{"திருவள்ளூர்", "tiruvallur"},
+	{"திருவண்ணாமலை", "tiruvannamalai"},
+	{"கடலூர்", "cuddalore"},
+	{"நாகப்பட்டினம்", "nagapattinam"},
+	{"பள்ளிகளில்", "schools"},
 	{"பள்ளிகளுக்கு", "schools"},
 	{"பள்ளிகள்", "schools"},
 	{"பள்ளிக்கு", "school"},
+	{"பள்ளியில்", "school"},
 	{"பள்ளி", "school"},
+	{"கல்லூரிகளில்", "colleges"},
 	{"கல்லூரிகளுக்கு", "colleges"},
 	{"கல்லூரிகள்", "colleges"},
 	{"கல்லூரிக்கு", "college"},
+	{"கல்லூரியில்", "college"},
 	{"கல்லூரி", "college"},
 	{"மாணவர்களுக்கு", "students"},
 	{"மாணவர்கள்", "students"},
 	{"விடுமுறை", "holiday"},
+	{"விலையில்லா", "free"},
 	{"தங்கம்", "gold"},
 	{"விலை", "rate"},
+	{"மின்தடை", "power-cut"},
+	{"டிஎன்பிஎஸ்சி", "tnpsc"},
+	{"உயர்நீதிமன்றம்", "high-court"},
+	{"திமுக", "dmk"},
+	{"அதிமுக", "aiadmk"},
+	{"தவெக", "tvk"},
+	{"பாஜக", "bjp"},
 	{"பெட்ரோல்", "petrol"},
 	{"டீசல்", "diesel"},
 	{"பட்ஜெட்", "budget"},
@@ -267,14 +301,51 @@ func ExtractShortID(id string) string {
 	return id
 }
 
+func isTamilRune(r rune) bool {
+	return r >= 0x0B80 && r <= 0x0BFF
+}
+
+// replaceTamilKeywordSafely replaces a Tamil keyword only when it is not glued mid-compound
+// into an unrelated word (e.g. preventing "விலை" from turning "விலையில்லா" into "rateyillaa",
+// while still matching inflections like "சென்னையில்" -> "chennai" + "yil" or standalone words).
+func replaceTamilKeywordSafely(s, tamilWord, roman string) string {
+	if !strings.Contains(s, tamilWord) {
+		return s
+	}
+	// Short generic roots that easily collide inside compound words must only match at word boundaries
+	strictBoundary := tamilWord == "விலை" || tamilWord == "பள்ளி" || tamilWord == "ரயில்" || tamilWord == "அரசு" || tamilWord == "மழை"
+	if !strictBoundary {
+		return strings.ReplaceAll(s, tamilWord, " "+roman+" ")
+	}
+
+	runes := []rune(s)
+	target := []rune(tamilWord)
+	tLen := len(target)
+	var out strings.Builder
+	for i := 0; i < len(runes); {
+		if i+tLen <= len(runes) && string(runes[i:i+tLen]) == tamilWord {
+			prevTamil := i > 0 && isTamilRune(runes[i-1])
+			nextTamil := i+tLen < len(runes) && isTamilRune(runes[i+tLen])
+			if !prevTamil && !nextTamil {
+				out.WriteString(" " + roman + " ")
+				i += tLen
+				continue
+			}
+		}
+		out.WriteRune(runes[i])
+		i++
+	}
+	return out.String()
+}
+
 // GenerateArticleSlug converts an article title and unique ID into a clean,
 // SEO-optimized, human-readable ASCII slug (e.g. "chennai-rain-update-holiday-3f82a1bc").
 func GenerateArticleSlug(title, id string) string {
 	cleaned := CleanHTML(title)
 
-	// Step 1: Apply common high-frequency Tamil news keywords
+	// Step 1: Apply common high-frequency Tamil news keywords with compound-word safety
 	for _, rep := range commonTamilWordReplacements {
-		cleaned = strings.ReplaceAll(cleaned, rep.tamil, rep.roman)
+		cleaned = replaceTamilKeywordSafely(cleaned, rep.tamil, rep.roman)
 	}
 
 	// Step 2: Transliterate any remaining Tamil characters to phonetic Latin

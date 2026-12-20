@@ -42,6 +42,12 @@ func TestGenerateArticleSlug(t *testing.T) {
 			id:       "99887766-aaaa-bbbb-cccc-ddddeeeeffff",
 			mustHave: []string{"news-99887766"},
 		},
+		{
+			name:     "Compound Tamil words avoid mid-word English corruption",
+			title:    "பொங்கல் விலையில்லா வேஷ்டி சேலை பள்ளிகளில் விநியோகம்",
+			id:       "0c99312a-1111-2222-3333-444455556666",
+			mustHave: []string{"free", "schools", "0c99312a"},
+		},
 	}
 
 	for _, tc := range tests {

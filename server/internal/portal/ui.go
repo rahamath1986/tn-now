@@ -211,7 +211,11 @@ func RenderPortalPage() string {
     <link rel="shortcut icon" href="/favicon.ico">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Inter:wght@400;500;600;700;800&family=Merriweather:ital,wght@0,300;0,400;0,700;1,400&display=swap" rel="stylesheet">
+    <link rel="dns-prefetch" href="https://pagead2.googlesyndication.com">
+    <link rel="dns-prefetch" href="https://news.google.com">
+    <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Merriweather:ital,wght@0,400;0,700;1,400&display=swap">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Merriweather:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+    <noscript><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Merriweather:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet"></noscript>
     <style>
         :root {
             --bg-body: #f0f2f5;
@@ -1901,7 +1905,8 @@ func RenderPortalPage() string {
             transform: translateY(-2px);
             box-shadow: 0 6px 20px rgba(0,0,0,0.4);
           }
-          .tn24-news-card h3 {
+          .tn24-news-card h3,
+          .tn24-news-card .tn24-ticker-title {
             font-size: 0.8rem;
             font-weight: 700;
             color: #e2e8f0;
@@ -1930,102 +1935,102 @@ func RenderPortalPage() string {
           <div class="tn24-marquee-track" id="tn24MarqueeTrack" aria-label="Latest Tamil Nadu News ticker">
 
             <!-- SET 1 -->
-            <article class="tn24-news-card" itemscope itemtype="https://schema.org/NewsArticle">
+            <div class="tn24-news-card">
               <span style="background:#1e0a0a;color:#e53e3e;padding:1px 6px;border-radius:3px;font-size:0.65rem;font-weight:700;align-self:flex-start;">🏛️ அரசியல்</span>
-              <h3 itemprop="headline">தமிழ்நாடு அரசின் புதிய திட்டங்கள் — New State Government Welfare Schemes for 2026-27</h3>
+              <div class="tn24-ticker-title">தமிழ்நாடு அரசின் புதிய திட்டங்கள் — New State Government Welfare Schemes &amp; Policy Updates</div>
               <a href="/category/politics" class="tn24-read-more" style="color:#e53e3e;background:#1e0a0a;border-color:#3a1010;">மேலும் படிக்க →</a>
-            </article>
+            </div>
 
-            <article class="tn24-news-card" itemscope itemtype="https://schema.org/NewsArticle">
+            <div class="tn24-news-card">
               <span style="background:#0a1622;color:#38bdf8;padding:1px 6px;border-radius:3px;font-size:0.65rem;font-weight:700;align-self:flex-start;">🏏 விளையாட்டு</span>
-              <h3 itemprop="headline">CSK 2026 IPL Season Preview — சென்னை சூப்பர் கிங்ஸ் அணி பலம் பலவீனம் பகுப்பாய்வு</h3>
+              <div class="tn24-ticker-title">தமிழ்நாடு கிரிக்கெட் &amp; விளையாட்டு செய்திகள் — IPL, CSK &amp; State Athletics Live Updates</div>
               <a href="/category/sports" class="tn24-read-more" style="color:#38bdf8;background:#0a1622;border-color:#0e2a3e;">மேலும் படிக்க →</a>
-            </article>
+            </div>
 
-            <article class="tn24-news-card" itemscope itemtype="https://schema.org/NewsArticle">
+            <div class="tn24-news-card">
               <span style="background:#001a0f;color:#34d399;padding:1px 6px;border-radius:3px;font-size:0.65rem;font-weight:700;align-self:flex-start;">📈 வணிகம்</span>
-              <h3 itemprop="headline">மதுரையில் தங்கம் விலை — Gold &amp; Silver Rates in Madurai Today | நவரத்ரி சிறப்பு</h3>
+              <div class="tn24-ticker-title">தமிழ்நாட்டில் இன்றைய தங்கம் &amp; வெள்ளி விலை — Today Gold &amp; Silver Rates Across TN</div>
               <a href="/category/business" class="tn24-read-more" style="color:#34d399;background:#001a0f;border-color:#003820;">மேலும் படிக்க →</a>
-            </article>
+            </div>
 
-            <article class="tn24-news-card" itemscope itemtype="https://schema.org/NewsArticle">
+            <div class="tn24-news-card">
               <span style="background:#1a000a;color:#f43f5e;padding:1px 6px;border-radius:3px;font-size:0.65rem;font-weight:700;align-self:flex-start;">🌧️ வானிலை</span>
-              <h3 itemprop="headline">தமிழ்நாட்டில் வடகிழக்கு பருவமழை எதிர்பார்ப்பு — Northeast Monsoon 2026 Forecast</h3>
+              <div class="tn24-ticker-title">தமிழ்நாடு வானிலை &amp; மழை முன்னறிவிப்பு — Daily Tamil Nadu Weather &amp; District Alerts</div>
               <a href="/category/news" class="tn24-read-more" style="color:#f43f5e;background:#1a000a;border-color:#3a0015;">மேலும் படிக்க →</a>
-            </article>
+            </div>
 
-            <article class="tn24-news-card" itemscope itemtype="https://schema.org/NewsArticle">
+            <div class="tn24-news-card">
               <span style="background:#1a1200;color:#f59e0b;padding:1px 6px;border-radius:3px;font-size:0.65rem;font-weight:700;align-self:flex-start;">🎬 சினிமா</span>
-              <h3 itemprop="headline">கோலிவுட் செய்திகள் — Kollywood Roundup: Upcoming Tamil Films &amp; Box Office Report</h3>
+              <div class="tn24-ticker-title">கோலிவுட் செய்திகள் — Kollywood Roundup: Upcoming Tamil Films &amp; Box Office Report</div>
               <a href="/category/entertainment" class="tn24-read-more" style="color:#f59e0b;background:#1a1200;border-color:#3a2800;">மேலும் படிக்க →</a>
-            </article>
+            </div>
 
-            <article class="tn24-news-card" itemscope itemtype="https://schema.org/NewsArticle">
+            <div class="tn24-news-card">
               <span style="background:#0a1600;color:#86efac;padding:1px 6px;border-radius:3px;font-size:0.65rem;font-weight:700;align-self:flex-start;">📋 அரசு வேலை</span>
-              <h3 itemprop="headline">TNPSC குரூப் 2 தேர்வு 2026 — அறிவிப்பு, தேதி, விண்ணப்ப முறை | Group 2 Exam Notification</h3>
+              <div class="tn24-ticker-title">TNPSC &amp; தமிழக அரசு வேலைவாய்ப்பு அறிவிப்புகள் — Government Jobs &amp; Exam Notifications</div>
               <a href="/category/civic" class="tn24-read-more" style="color:#86efac;background:#0a1600;border-color:#1a2e00;">மேலும் படிக்க →</a>
-            </article>
+            </div>
 
-            <article class="tn24-news-card" itemscope itemtype="https://schema.org/NewsArticle">
+            <div class="tn24-news-card">
               <span style="background:#0a1622;color:#67e8f9;padding:1px 6px;border-radius:3px;font-size:0.65rem;font-weight:700;align-self:flex-start;">🏙️ குடிமக்கள்</span>
-              <h3 itemprop="headline">கோவையில் புதிய மெட்ரோ திட்டம் — Coimbatore Metro Rail Phase 2 Update &amp; Route Map</h3>
+              <div class="tn24-ticker-title">சென்னை, கோவை &amp; மதுரை உள்கட்டமைப்பு திட்டங்கள் — Metro Rail &amp; Civic Infrastructure News</div>
               <a href="/category/civic" class="tn24-read-more" style="color:#67e8f9;background:#0a1622;border-color:#0e2a3e;">மேலும் படிக்க →</a>
-            </article>
+            </div>
 
-            <article class="tn24-news-card" itemscope itemtype="https://schema.org/NewsArticle">
+            <div class="tn24-news-card">
               <span style="background:#100a22;color:#a78bfa;padding:1px 6px;border-radius:3px;font-size:0.65rem;font-weight:700;align-self:flex-start;">💻 தொழில்நுட்பம்</span>
-              <h3 itemprop="headline">தமிழ்நாட்டில் AI மற்றும் டிஜிட்டல் திறன் மையங்கள் — Tamil Nadu AI &amp; Digital Skills Hubs Launch</h3>
+              <div class="tn24-ticker-title">தமிழ்நாட்டில் AI மற்றும் டிஜிட்டல் திறன் மையங்கள் — Tamil Nadu AI &amp; Technology News</div>
               <a href="/category/technical" class="tn24-read-more" style="color:#a78bfa;background:#100a22;border-color:#221544;">மேலும் படிக்க →</a>
-            </article>
+            </div>
 
             <!-- SET 2 (duplicate for seamless loop) -->
-            <article class="tn24-news-card" aria-hidden="true">
+            <div class="tn24-news-card" aria-hidden="true">
               <span style="background:#1e0a0a;color:#e53e3e;padding:1px 6px;border-radius:3px;font-size:0.65rem;font-weight:700;align-self:flex-start;">🏛️ அரசியல்</span>
-              <h3>தமிழ்நாடு அரசின் புதிய திட்டங்கள் — New State Government Welfare Schemes for 2026-27</h3>
-              <a href="/category/politics" class="tn24-read-more" style="color:#e53e3e;background:#1e0a0a;border-color:#3a1010;">மேலும் படிக்க →</a>
-            </article>
+              <div class="tn24-ticker-title">தமிழ்நாடு அரசின் புதிய திட்டங்கள் — New State Government Welfare Schemes &amp; Policy Updates</div>
+              <a href="/category/politics" class="tn24-read-more" style="color:#e53e3e;background:#1e0a0a;border-color:#3a1010;" tabindex="-1">மேலும் படிக்க →</a>
+            </div>
 
-            <article class="tn24-news-card" aria-hidden="true">
+            <div class="tn24-news-card" aria-hidden="true">
               <span style="background:#0a1622;color:#38bdf8;padding:1px 6px;border-radius:3px;font-size:0.65rem;font-weight:700;align-self:flex-start;">🏏 விளையாட்டு</span>
-              <h3>CSK 2026 IPL Season Preview — சென்னை சூப்பர் கிங்ஸ் அணி பலம் பலவீனம் பகுப்பாய்வு</h3>
-              <a href="/category/sports" class="tn24-read-more" style="color:#38bdf8;background:#0a1622;border-color:#0e2a3e;">மேலும் படிக்க →</a>
-            </article>
+              <div class="tn24-ticker-title">தமிழ்நாடு கிரிக்கெட் &amp; விளையாட்டு செய்திகள் — IPL, CSK &amp; State Athletics Live Updates</div>
+              <a href="/category/sports" class="tn24-read-more" style="color:#38bdf8;background:#0a1622;border-color:#0e2a3e;" tabindex="-1">மேலும் படிக்க →</a>
+            </div>
 
-            <article class="tn24-news-card" aria-hidden="true">
+            <div class="tn24-news-card" aria-hidden="true">
               <span style="background:#001a0f;color:#34d399;padding:1px 6px;border-radius:3px;font-size:0.65rem;font-weight:700;align-self:flex-start;">📈 வணிகம்</span>
-              <h3>மதுரையில் தங்கம் விலை — Gold &amp; Silver Rates in Madurai Today | நவரத்ரி சிறப்பு</h3>
-              <a href="/category/business" class="tn24-read-more" style="color:#34d399;background:#001a0f;border-color:#003820;">மேலும் படிக்க →</a>
-            </article>
+              <div class="tn24-ticker-title">தமிழ்நாட்டில் இன்றைய தங்கம் &amp; வெள்ளி விலை — Today Gold &amp; Silver Rates Across TN</div>
+              <a href="/category/business" class="tn24-read-more" style="color:#34d399;background:#001a0f;border-color:#003820;" tabindex="-1">மேலும் படிக்க →</a>
+            </div>
 
-            <article class="tn24-news-card" aria-hidden="true">
+            <div class="tn24-news-card" aria-hidden="true">
               <span style="background:#1a000a;color:#f43f5e;padding:1px 6px;border-radius:3px;font-size:0.65rem;font-weight:700;align-self:flex-start;">🌧️ வானிலை</span>
-              <h3>தமிழ்நாட்டில் வடகிழக்கு பருவமழை எதிர்பார்ப்பு — Northeast Monsoon 2026 Forecast</h3>
-              <a href="/category/news" class="tn24-read-more" style="color:#f43f5e;background:#1a000a;border-color:#3a0015;">மேலும் படிக்க →</a>
-            </article>
+              <div class="tn24-ticker-title">தமிழ்நாடு வானிலை &amp; மழை முன்னறிவிப்பு — Daily Tamil Nadu Weather &amp; District Alerts</div>
+              <a href="/category/news" class="tn24-read-more" style="color:#f43f5e;background:#1a000a;border-color:#3a0015;" tabindex="-1">மேலும் படிக்க →</a>
+            </div>
 
-            <article class="tn24-news-card" aria-hidden="true">
+            <div class="tn24-news-card" aria-hidden="true">
               <span style="background:#1a1200;color:#f59e0b;padding:1px 6px;border-radius:3px;font-size:0.65rem;font-weight:700;align-self:flex-start;">🎬 சினிமா</span>
-              <h3>கோலிவுட் செய்திகள் — Kollywood Roundup: Upcoming Tamil Films &amp; Box Office Report</h3>
-              <a href="/category/entertainment" class="tn24-read-more" style="color:#f59e0b;background:#1a1200;border-color:#3a2800;">மேலும் படிக்க →</a>
-            </article>
+              <div class="tn24-ticker-title">கோலிவுட் செய்திகள் — Kollywood Roundup: Upcoming Tamil Films &amp; Box Office Report</div>
+              <a href="/category/entertainment" class="tn24-read-more" style="color:#f59e0b;background:#1a1200;border-color:#3a2800;" tabindex="-1">மேலும் படிக்க →</a>
+            </div>
 
-            <article class="tn24-news-card" aria-hidden="true">
+            <div class="tn24-news-card" aria-hidden="true">
               <span style="background:#0a1600;color:#86efac;padding:1px 6px;border-radius:3px;font-size:0.65rem;font-weight:700;align-self:flex-start;">📋 அரசு வேலை</span>
-              <h3>TNPSC குரூப் 2 தேர்வு 2026 — அறிவிப்பு, தேதி, விண்ணப்ப முறை | Group 2 Exam Notification</h3>
-              <a href="/category/civic" class="tn24-read-more" style="color:#86efac;background:#0a1600;border-color:#1a2e00;">மேலும் படிக்க →</a>
-            </article>
+              <div class="tn24-ticker-title">TNPSC &amp; தமிழக அரசு வேலைவாய்ப்பு அறிவிப்புகள் — Government Jobs &amp; Exam Notifications</div>
+              <a href="/category/civic" class="tn24-read-more" style="color:#86efac;background:#0a1600;border-color:#1a2e00;" tabindex="-1">மேலும் படிக்க →</a>
+            </div>
 
-            <article class="tn24-news-card" aria-hidden="true">
+            <div class="tn24-news-card" aria-hidden="true">
               <span style="background:#0a1622;color:#67e8f9;padding:1px 6px;border-radius:3px;font-size:0.65rem;font-weight:700;align-self:flex-start;">🏙️ குடிமக்கள்</span>
-              <h3>கோவையில் புதிய மெட்ரோ திட்டம் — Coimbatore Metro Rail Phase 2 Update &amp; Route Map</h3>
-              <a href="/category/civic" class="tn24-read-more" style="color:#67e8f9;background:#0a1622;border-color:#0e2a3e;">மேலும் படிக்க →</a>
-            </article>
+              <div class="tn24-ticker-title">சென்னை, கோவை &amp; மதுரை உள்கட்டமைப்பு திட்டங்கள் — Metro Rail &amp; Civic Infrastructure News</div>
+              <a href="/category/civic" class="tn24-read-more" style="color:#67e8f9;background:#0a1622;border-color:#0e2a3e;" tabindex="-1">மேலும் படிக்க →</a>
+            </div>
 
-            <article class="tn24-news-card" aria-hidden="true">
+            <div class="tn24-news-card" aria-hidden="true">
               <span style="background:#100a22;color:#a78bfa;padding:1px 6px;border-radius:3px;font-size:0.65rem;font-weight:700;align-self:flex-start;">💻 தொழில்நுட்பம்</span>
-              <h3>தமிழ்நாட்டில் AI மற்றும் டிஜிட்டல் திறன் மையங்கள் — Tamil Nadu AI &amp; Digital Skills Hubs Launch</h3>
-              <a href="/category/technical" class="tn24-read-more" style="color:#a78bfa;background:#100a22;border-color:#221544;">மேலும் படிக்க →</a>
-            </article>
+              <div class="tn24-ticker-title">தமிழ்நாட்டில் AI மற்றும் டிஜிட்டல் திறன் மையங்கள் — Tamil Nadu AI &amp; Technology News</div>
+              <a href="/category/technical" class="tn24-read-more" style="color:#a78bfa;background:#100a22;border-color:#221544;" tabindex="-1">மேலும் படிக்க →</a>
+            </div>
 
           </div><!-- /marquee-track -->
         </div><!-- /marquee-wrap -->
@@ -2050,7 +2055,7 @@ func RenderPortalPage() string {
             <!-- Square Ad Banner 200x200 -->
             <div id="ad-banner-square-slot" style="margin-top: 14px;">
                 <div class="ad-banner-square" style="padding:0; border:none; background:transparent;">
-                    <img src="/assets/brand/tn24-square.svg" style="width:200px; height:200px; border-radius:8px; display:block;" alt="TN24 Direct" />
+                    <img src="/assets/brand/tn24-square.svg" width="200" height="200" loading="lazy" decoding="async" style="width:200px; height:200px; border-radius:8px; display:block;" alt="TN24 Direct" />
                 </div>
             </div>
         </aside>
@@ -2107,12 +2112,10 @@ func RenderPortalPage() string {
                 </div>
                 <div id="ad-banner-header-slot">
                     <div class="ad-banner-horizontal" style="padding:0; border:none; background:transparent;">
-                        <img src="/assets/brand/tn24-header.svg?v=20260908c" style="width:100%; height:90px; border-radius:8px; display:block;" alt="TN24 Live News" />
+                        <img src="/assets/brand/tn24-header.svg?v=20260908c" width="728" height="90" loading="lazy" decoding="async" style="width:100%; height:90px; border-radius:8px; display:block;" alt="TN24 Live News" />
                     </div>
                 </div>
                 <div class="ad-unit-leaderboard" style="margin-top: 10px; overflow: hidden; text-align: center;">
-                    <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-1894301748406603"
-                         crossorigin="anonymous"></script>
                     <!-- ad unit -->
                     <ins class="adsbygoogle"
                          style="display:block"
@@ -2255,13 +2258,11 @@ func RenderPortalPage() string {
                 </div>
                 <div id="ad-banner-sidebar-slot">
                     <div class="ad-banner-250" style="padding:0; border:none; background:transparent;">
-                        <img src="/assets/brand/tn24-sidebar.svg?v=20260908c" onerror="this.onerror=null; this.src='/admin/api/maps/svg?district=Tamil%20Nadu'" style="width:100%; max-width:250px; height:250px; border-radius:8px; display:block;" alt="TN24 Prime" />
+                        <img src="/assets/brand/tn24-sidebar.svg?v=20260908c" width="250" height="250" loading="lazy" decoding="async" onerror="this.onerror=null; this.src='/admin/api/maps/svg?district=Tamil%20Nadu'" style="width:100%; max-width:250px; height:250px; border-radius:8px; display:block;" alt="TN24 Prime" />
                     </div>
                 </div>
                 <!-- Google AdSense Sidebar Ad Unit -->
                 <div class="ad-unit-sidebar" style="margin-top: 10px; text-align: center; overflow: hidden;">
-                    <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-1894301748406603"
-                         crossorigin="anonymous"></script>
                     <!-- ad unit -->
                     <ins class="adsbygoogle"
                          style="display:block"
@@ -2310,8 +2311,6 @@ func RenderPortalPage() string {
             <a href="mailto:tn24now@gmail.com" style="font-size: 11px; color: #38bdf8; text-decoration: none; font-weight: 600;">விளம்பர தொடர்புக்கு: tn24now@gmail.com ↗</a>
         </div>
         <div class="ad-unit-footer" style="overflow: hidden;">
-            <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-1894301748406603"
-                 crossorigin="anonymous"></script>
             <!-- ad unit -->
             <ins class="adsbygoogle"
                  style="display:block"
@@ -2334,23 +2333,28 @@ func RenderPortalPage() string {
                 Latest Tamil news today, today news in tamil, news live tamilnadu &amp; tamil news online. தமிழ்நாட்டின் அனைத்து 38 மாவட்டங்கள், சென்னை, கோவை, மதுரை, திருச்சி, சேலம் உள்ளிட்ட முக்கிய நிகழ்வுகள் உடனுக்குடன் நேரலையாக.
             </p>
 
-            <!-- SEO POPULAR TOPICS & KEYWORDS NAVIGATION -->
+            <!-- SEO POPULAR TOPICS & KEYWORDS NAVIGATION (Canonical Indexable Hubs) -->
             <div style="margin-top: 14px; max-width: 980px; padding: 14px 18px; background: rgba(15,23,42,0.65); border: 1px solid #1e293b; border-radius: 8px; text-align: center;">
                 <div style="font-size: 11px; font-weight: 700; color: #38bdf8; text-transform: uppercase; letter-spacing: 0.8px; margin-bottom: 10px;">பிரபலமான செய்திகள் &bull; Trending Tamil News Searches</div>
                 <div style="display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; font-size: 11px;">
-                    <a href="/?q=tn+24" style="color: #cbd5e1; background: #1e293b; padding: 4px 10px; border-radius: 12px; border: 1px solid #334155; text-decoration: none;">tn 24</a>
-                    <a href="/?q=news+tamil+24x7+live" style="color: #cbd5e1; background: #1e293b; padding: 4px 10px; border-radius: 12px; border: 1px solid #334155; text-decoration: none;">news tamil 24x7 live</a>
-                    <a href="/?q=tamil+nadu+news" style="color: #cbd5e1; background: #1e293b; padding: 4px 10px; border-radius: 12px; border: 1px solid #334155; text-decoration: none;">tamil nadu news</a>
-                    <a href="/?q=news+live+tamilnadu" style="color: #cbd5e1; background: #1e293b; padding: 4px 10px; border-radius: 12px; border: 1px solid #334155; text-decoration: none;">news live tamilnadu</a>
-                    <a href="/?q=தமிழ்+செய்திகள்" style="color: #cbd5e1; background: #1e293b; padding: 4px 10px; border-radius: 12px; border: 1px solid #334155; text-decoration: none;">தமிழ் செய்திகள்</a>
-                    <a href="/?q=today+news+in+tamil" style="color: #cbd5e1; background: #1e293b; padding: 4px 10px; border-radius: 12px; border: 1px solid #334155; text-decoration: none;">today news in tamil</a>
-                    <a href="/?q=news+tamil+today" style="color: #cbd5e1; background: #1e293b; padding: 4px 10px; border-radius: 12px; border: 1px solid #334155; text-decoration: none;">news tamil today</a>
-                    <a href="/?q=tamil+news+online" style="color: #cbd5e1; background: #1e293b; padding: 4px 10px; border-radius: 12px; border: 1px solid #334155; text-decoration: none;">tamil news online</a>
-                    <a href="/?q=latest+tamil+news" style="color: #cbd5e1; background: #1e293b; padding: 4px 10px; border-radius: 12px; border: 1px solid #334155; text-decoration: none;">latest tamil news</a>
-                    <a href="/?q=tamil+nadu+news+in+tamil" style="color: #cbd5e1; background: #1e293b; padding: 4px 10px; border-radius: 12px; border: 1px solid #334155; text-decoration: none;">tamil nadu news in tamil</a>
-                    <a href="/?q=news+tamil+nadu" style="color: #cbd5e1; background: #1e293b; padding: 4px 10px; border-radius: 12px; border: 1px solid #334155; text-decoration: none;">news tamil nadu</a>
+                    <a href="/" style="color: #cbd5e1; background: #1e293b; padding: 4px 10px; border-radius: 12px; border: 1px solid #334155; text-decoration: none;">tn 24</a>
+                    <a href="/?viral=true" style="color: #cbd5e1; background: #1e293b; padding: 4px 10px; border-radius: 12px; border: 1px solid #334155; text-decoration: none;">news tamil 24x7 live</a>
+                    <a href="/category/news" style="color: #cbd5e1; background: #1e293b; padding: 4px 10px; border-radius: 12px; border: 1px solid #334155; text-decoration: none;">tamil nadu news</a>
+                    <a href="/category/news" style="color: #cbd5e1; background: #1e293b; padding: 4px 10px; border-radius: 12px; border: 1px solid #334155; text-decoration: none;">news live tamilnadu</a>
+                    <a href="/" style="color: #cbd5e1; background: #1e293b; padding: 4px 10px; border-radius: 12px; border: 1px solid #334155; text-decoration: none;">தமிழ் செய்திகள்</a>
+                    <a href="/category/news" style="color: #cbd5e1; background: #1e293b; padding: 4px 10px; border-radius: 12px; border: 1px solid #334155; text-decoration: none;">today news in tamil</a>
+                    <a href="/category/civic" style="color: #cbd5e1; background: #1e293b; padding: 4px 10px; border-radius: 12px; border: 1px solid #334155; text-decoration: none;">news tamil today</a>
+                    <a href="/category/entertainment" style="color: #cbd5e1; background: #1e293b; padding: 4px 10px; border-radius: 12px; border: 1px solid #334155; text-decoration: none;">tamil news online</a>
+                    <a href="/category/sports" style="color: #cbd5e1; background: #1e293b; padding: 4px 10px; border-radius: 12px; border: 1px solid #334155; text-decoration: none;">latest tamil news</a>
+                    <a href="/category/business" style="color: #cbd5e1; background: #1e293b; padding: 4px 10px; border-radius: 12px; border: 1px solid #334155; text-decoration: none;">tamil nadu news in tamil</a>
+                    <a href="/category/technical" style="color: #cbd5e1; background: #1e293b; padding: 4px 10px; border-radius: 12px; border: 1px solid #334155; text-decoration: none;">news tamil nadu</a>
                     <a href="/district/chennai" style="color: #cbd5e1; background: #1e293b; padding: 4px 10px; border-radius: 12px; border: 1px solid #334155; text-decoration: none;">சென்னை செய்திகள்</a>
+                    <a href="/district/coimbatore" style="color: #cbd5e1; background: #1e293b; padding: 4px 10px; border-radius: 12px; border: 1px solid #334155; text-decoration: none;">கோவை செய்திகள்</a>
+                    <a href="/district/madurai" style="color: #cbd5e1; background: #1e293b; padding: 4px 10px; border-radius: 12px; border: 1px solid #334155; text-decoration: none;">மதுரை செய்திகள்</a>
+                    <a href="/district/tiruchirappalli" style="color: #cbd5e1; background: #1e293b; padding: 4px 10px; border-radius: 12px; border: 1px solid #334155; text-decoration: none;">திருச்சி செய்திகள்</a>
+                    <a href="/district/salem" style="color: #cbd5e1; background: #1e293b; padding: 4px 10px; border-radius: 12px; border: 1px solid #334155; text-decoration: none;">சேலம் செய்திகள்</a>
                     <a href="/category/politics" style="color: #cbd5e1; background: #1e293b; padding: 4px 10px; border-radius: 12px; border: 1px solid #334155; text-decoration: none;">தமிழக அரசியல் செய்திகள்</a>
+                    <a href="/user-corner" style="color: #cbd5e1; background: #1e293b; padding: 4px 10px; border-radius: 12px; border: 1px solid #334155; text-decoration: none;">வாசகர் அரங்கம்</a>
                 </div>
             </div>
             <!-- Social Icons in Footer -->
@@ -3159,12 +3163,17 @@ func RenderPortalPage() string {
             }
         }
 
+        const fullArticleCache = new Map();
+
         function showArticleModal(item) {
             currentModalArticle = item;
             if (window.history && window.history.replaceState) {
                 window.history.replaceState(null, '', getArticleHref(item));
             }
+            const src = getSourceDomain(item.sourceUrl);
             document.getElementById('modalTitle').textContent = decodeHtml(item.title);
+            const cachedFull = (item.id && fullArticleCache.get(item.id)) || item;
+            const modalDescEl = document.getElementById('modalDescription');
             if (item.sourceType === 'USER') {
                 document.getElementById('modalCategoryBadge').textContent = '✍️ வாசகர் அரங்கம்';
                 document.getElementById('modalCategoryBadge').style.background = '#f59e0b';
@@ -3172,12 +3181,33 @@ func RenderPortalPage() string {
                     '✍️ வாசகர் எழுத்தாளர்: <a href="/author/' + encodeURIComponent(item.authorUsername) + '" style="color:#f59e0b;text-decoration:underline;">' + escapeHtml(item.author) + '</a>' :
                     '✍️ வாசகர் நிருபர்: ' + escapeHtml(item.author);
                 document.getElementById('modalAuthor').innerHTML = authorHtml;
-                document.getElementById('modalDescription').innerHTML = item.description || 'விளக்க உரை கிடைக்கவில்லை.';
+                modalDescEl.innerHTML = cachedFull.description || 'விளக்க உரை கிடைக்கவில்லை.';
             } else {
                 document.getElementById('modalCategoryBadge').textContent = (item.category || 'செய்திகள்').toUpperCase();
                 document.getElementById('modalCategoryBadge').style.background = '';
-                document.getElementById('modalDescription').textContent = decodeHtml(item.description || 'விளக்க உரை கிடைக்கவில்லை.');
+                modalDescEl.textContent = decodeHtml(cachedFull.description || 'விளக்க உரை கிடைக்கவில்லை.');
                 document.getElementById('modalAuthor').textContent = (src ? src + ' • ' : '') + 'நிருபர்: ' + (item.author || 'TN24 செய்திக் குழு');
+            }
+
+            // Lazily fetch full article body when the feed only delivered a preview snippet
+            if (item.id && !fullArticleCache.has(item.id) && (item.description || '').endsWith('...')) {
+                const targetId = item.id;
+                fetch('/api/portal/post?id=' + encodeURIComponent(targetId))
+                    .then(r => r.json())
+                    .then(res => {
+                        if (res && res.success && res.data) {
+                            fullArticleCache.set(targetId, res.data);
+                            if (currentModalArticle && currentModalArticle.id === targetId) {
+                                currentModalArticle = res.data;
+                                if (res.data.sourceType === 'USER') {
+                                    modalDescEl.innerHTML = res.data.description || 'விளக்க உரை கிடைக்கவில்லை.';
+                                } else {
+                                    modalDescEl.textContent = decodeHtml(res.data.description || 'விளக்க உரை கிடைக்கவில்லை.');
+                                }
+                            }
+                        }
+                    })
+                    .catch(() => {});
             }
 
             const mediaContainer = document.getElementById('modalMediaContainer');

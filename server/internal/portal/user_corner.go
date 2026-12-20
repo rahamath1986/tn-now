@@ -334,6 +334,13 @@ func (h *PortalHandler) HandleAuthorPage(w http.ResponseWriter, r *http.Request)
 // -----------------------------------------------------------------------------
 
 func getCommonFrontHead(title, metaDesc, canonicalURL string) string {
+	return getCommonFrontHeadWithRobots(title, metaDesc, canonicalURL, "index, follow")
+}
+
+func getCommonFrontHeadWithRobots(title, metaDesc, canonicalURL, robots string) string {
+	if strings.TrimSpace(robots) == "" {
+		robots = "index, follow"
+	}
 	return `<!DOCTYPE html>
 <html lang="ta">
 <head>
@@ -341,13 +348,15 @@ func getCommonFrontHead(title, metaDesc, canonicalURL string) string {
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>` + html.EscapeString(title) + `</title>
     <meta name="description" content="` + html.EscapeString(metaDesc) + `">
-    <meta name="robots" content="index, follow">
+    <meta name="robots" content="` + html.EscapeString(robots) + `">
     <link rel="canonical" href="` + html.EscapeString(canonicalURL) + `">
     <link rel="icon" type="image/svg+xml" href="/assets/brand/tn24-icon.svg">
     <link rel="shortcut icon" href="/favicon.ico">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Mukta+Malar:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Mukta+Malar:wght@400;600;700;800&family=Inter:wght@400;500;600;700;800&display=swap">
+    <link href="https://fonts.googleapis.com/css2?family=Mukta+Malar:wght@400;600;700;800&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+    <noscript><link href="https://fonts.googleapis.com/css2?family=Mukta+Malar:wght@400;600;700;800&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet"></noscript>
     <style>
         :root {
             --bg-base: #080f1c;
@@ -510,8 +519,8 @@ func getCommonFrontHeader(activePage, userID, fullName string) string {
 // renderFrontSubmitPageHTML produces the interactive Quill WYSIWYG article submission form
 func renderFrontSubmitPageHTML(userID, username, fullName string) string {
 	head := getCommonFrontHead(
-		"செய்தி சமர்ப்பிக்கவும் | வாசகர் அரங்கம் — TN24",
-		"உங்கள் பகுதி செய்திகள், கட்டுரைகள் மற்றும் பொதுமக்களின் பிரச்சனைகளை வாசகர் அரங்கில் பகிருங்கள்.",
+		"Submit Local Tamil Nadu News Online – வாசகர் அரங்கம் Citizen Journalism | TN24",
+		"உங்கள் மாவட்ட செய்திகளை TN24 வாசகர் அரங்கில் சமர்ப்பிக்கவும்: Submit verified local news, civic grievances & community reports across all 38 Tamil Nadu districts.",
 		"https://www.tn24.in/submit",
 	)
 
@@ -953,11 +962,13 @@ func renderFrontSubmitPageHTML(userID, username, fullName string) string {
 // renderFrontAuthPageHTML produces clean front-themed login/register form supporting traditional registration, Email OTP verification, and password login
 func renderFrontAuthPageHTML(isLogin bool) string {
 	title := "உள்நுழைக / பதிவு செய்க | TN24 வாசகர் அரங்கம்"
+	canonical := "https://www.tn24.in/login"
 	if !isLogin {
 		title = "பதிவு செய்க | TN24 வாசகர் அரங்கம்"
+		canonical = "https://www.tn24.in/register"
 	}
 
-	head := getCommonFrontHead(title, "TN24 செய்திக் களத்தில் உங்கள் கணக்கை நிர்வகிக்கவும் மற்றும் கட்டுரைகளை சமர்ப்பிக்கவும்.", "https://www.tn24.in/login")
+	head := getCommonFrontHeadWithRobots(title, "TN24 செய்திக் களத்தில் உங்கள் கணக்கை நிர்வகிக்கவும் மற்றும் கட்டுரைகளை சமர்ப்பிக்கவும்.", canonical, "noindex, follow")
 
 	return head + `
     <style>
@@ -1420,7 +1431,7 @@ func renderFrontAuthPageHTML(isLogin bool) string {
 
 // renderFrontProfilePageHTML renders the user's personal profile editor
 func renderFrontProfilePageHTML(userID, username, fullName string) string {
-	head := getCommonFrontHead("எனது சுயவிவரம் | TN24 வாசகர் அரங்கம்", "உங்கள் வாசகர் அரங்கம் சுயவிவரம், பெயர் மற்றும் எழுத்தாளர் தகவல்களை மாற்றியமைக்கவும்.", "https://www.tn24.in/user/profile")
+	head := getCommonFrontHeadWithRobots("எனது சுயவிவரம் | TN24 வாசகர் அரங்கம்", "உங்கள் வாசகர் அரங்கம் சுயவிவரம், பெயர் மற்றும் எழுத்தாளர் தகவல்களை மாற்றியமைக்கவும்.", "https://www.tn24.in/user/profile", "noindex, follow")
 
 	return head + `
     <style>
@@ -1716,7 +1727,7 @@ func renderFrontProfilePageHTML(userID, username, fullName string) string {
 
 // renderFrontMyPostsPageHTML renders the user's personal submission tracker
 func renderFrontMyPostsPageHTML(userID, username, fullName string) string {
-	head := getCommonFrontHead("எனது பதிவுகள் | TN24 வாசகர் அரங்கம்", "நீங்கள் சமர்ப்பித்த கட்டுரைகள் மற்றும் அவற்றின் நிலை (Under Review, Published).", "https://www.tn24.in/user/my-posts")
+	head := getCommonFrontHeadWithRobots("எனது பதிவுகள் | TN24 வாசகர் அரங்கம்", "நீங்கள் சமர்ப்பித்த கட்டுரைகள் மற்றும் அவற்றின் நிலை (Under Review, Published).", "https://www.tn24.in/user/my-posts", "noindex, follow")
 
 	return head + `
 </head>
@@ -1802,13 +1813,24 @@ func renderFrontMyPostsPageHTML(userID, username, fullName string) string {
 
 // renderFrontUserCornerHubHTML renders the dedicated User Corner landing page
 func renderFrontUserCornerHubHTML() string {
+	ucFAQs := []faqItem{
+		{
+			Question: "What is TN24 User Corner (வாசகர் அரங்கம்)?",
+			Answer:   "TN24 User Corner is Tamil Nadu's verified citizen journalism hub where readers across all 38 districts report local news, public grievances, and community stories in Tamil and English.",
+		},
+		{
+			Question: "How are reader-submitted articles verified before publishing on TN24?",
+			Answer:   "Every submission on /submit enters an editorial moderation queue (Under Review) where TN24 editors verify facts, media authenticity, and IT Rules 2021 compliance before approving publication.",
+		},
+	}
 	head := getCommonFrontHead(
-		"வாசகர் அரங்கம் – தமிழ்நாடு செய்திகள் & சமூகம் | TN24 User Corner",
-		"தமிழ்நாட்டின் அனைத்து மாவட்ட வாசகர்களின் களச் செய்திகள், பார்வைகள் மற்றும் சமூக பதிவுகள். TN24 வாசகர் அரங்கம்.",
+		"வாசகர் அரங்கம் – Tamil Nadu Citizen Journalism & Local Community News | TN24",
+		"TN24 வாசகர் அரங்கம் (Citizen Journalism Hub): Read & submit verified local reports, public civic grievances, and district stories from readers across all 38 Tamil Nadu districts.",
 		"https://www.tn24.in/user-corner",
 	)
 
 	return head + `
+    <script type="application/ld+json">` + marshalFAQSchemaJSON(ucFAQs) + `</script>
 </head>
 <body>
     ` + getCommonFrontHeader("user-corner", "", "") + `
@@ -1839,6 +1861,8 @@ func renderFrontUserCornerHubHTML() string {
         <div id="userCornerFeed" style="display:grid;grid-template-columns:repeat(auto-fill, minmax(280px, 1fr));gap:20px;">
             <div style="grid-column:1/-1;text-align:center;padding:40px;color:#94a3b8;">🔄 கட்டுரைகள் ஏற்றப்படுகின்றன...</div>
         </div>
+
+        ` + renderVisibleFAQSection("வாசகர் அரங்கம் — அடிக்கடி கேட்கப்படும் கேள்விகள் (Citizen Journalism FAQs)", ucFAQs, true) + `
     </main>
 
     <footer>
@@ -1851,7 +1875,8 @@ func renderFrontUserCornerHubHTML() string {
             try {
                 const res = await fetch('/api/portal/feed?category=User%20Corner');
                 const data = await res.json();
-                const articles = (data.centerArticles || []).concat(data.leftFeed || []);
+                const payload = data.data || data;
+                const articles = (payload.centerArticles || []).concat(payload.leftFeed || []);
                 if (!articles || articles.length === 0) {
                     container.innerHTML = '<div class="front-card" style="grid-column:1/-1;text-align:center;padding:48px 20px;">' +
                         '<div style="font-size:42px;margin-bottom:12px;">✍️</div>' +
@@ -1897,10 +1922,22 @@ func renderFrontUserCornerHubHTML() string {
 
 // renderAuthorProfilePageHTML renders Google E-E-A-T compliant contributor author profile
 func renderAuthorProfilePageHTML(username, fullName, bio, avatarUrl string, approvedCount, points, trustScore int, articles []ArticleItem) string {
-	head := getCommonFrontHead(
-		fmt.Sprintf("%s | TN24 வாசகர் நிருபர் சுயவிவரம்", fullName),
-		fmt.Sprintf("%s அவர்களின் கட்டுரைகள் மற்றும் கள அறிக்கைகள். TN24 வாசகர் அரங்கம்.", fullName),
+	robots := "index, follow"
+	if len(articles) == 0 {
+		robots = "noindex, follow"
+	}
+	if strings.TrimSpace(fullName) == "" {
+		fullName = username
+	}
+	initial := "T"
+	if r := []rune(fullName); len(r) > 0 {
+		initial = string(r[:1])
+	}
+	head := getCommonFrontHeadWithRobots(
+		fmt.Sprintf("%s – Verified Citizen Journalist & Articles | TN24 வாசகர் நிருபர்", fullName),
+		fmt.Sprintf("Read verified Tamil Nadu ground reports and articles by %s (@%s) on TN24 வாசகர் அரங்கம்.", fullName, username),
 		fmt.Sprintf("https://www.tn24.in/author/%s", username),
+		robots,
 	)
 
 	articlesHTML := ""
@@ -1911,7 +1948,7 @@ func renderAuthorProfilePageHTML(username, fullName, bio, avatarUrl string, appr
 		}
 		articlesHTML += fmt.Sprintf(`
 		<div class="front-card" style="padding:16px;margin-bottom:12px;display:flex;gap:16px;align-items:center;">
-			<img src="%s" alt="%s" style="width:100px;height:75px;border-radius:6px;object-fit:cover;background:#000;">
+			<img src="%s" alt="%s" width="100" height="75" loading="lazy" style="width:100px;height:75px;border-radius:6px;object-fit:cover;background:#000;">
 			<div style="flex:1;">
 				<div style="font-size:11px;color:#60a5fa;font-weight:700;margin-bottom:4px;">%s</div>
 				<h3 style="font-size:15px;font-weight:700;color:#f8fafc;margin-bottom:4px;">
@@ -1926,17 +1963,20 @@ func renderAuthorProfilePageHTML(username, fullName, bio, avatarUrl string, appr
 	}
 
 	return head + fmt.Sprintf(`
-    <!-- JSON-LD Person Schema for Google E-E-A-T -->
+    <!-- JSON-LD ProfilePage + Person Schema for Google E-E-A-T -->
     <script type="application/ld+json">
     {
       "@context": "https://schema.org",
-      "@type": "Person",
-      "name": "%s",
-      "url": "https://www.tn24.in/author/%s",
-      "jobTitle": "Community Contributor",
-      "worksFor": {
-        "@type": "NewsMediaOrganization",
-        "name": "TN24 — Tamil Nadu News"
+      "@type": "ProfilePage",
+      "mainEntity": {
+        "@type": "Person",
+        "name": "%s",
+        "url": "https://www.tn24.in/author/%s",
+        "jobTitle": "Community Contributor",
+        "worksFor": {
+          "@type": "NewsMediaOrganization",
+          "name": "TN24 — Tamil Nadu News"
+        }
       }
     }
     </script>
@@ -1977,6 +2017,6 @@ func renderAuthorProfilePageHTML(username, fullName, bio, avatarUrl string, appr
         &copy; 2026 TN24 — Tamil Nadu's Independent Digital News Platform.
     </footer>
 </body>
-</html>`, html.EscapeString(fullName), username, string([]rune(fullName)[:1]), html.EscapeString(fullName), username, html.EscapeString(bio), approvedCount, points, articlesHTML)
+</html>`, html.EscapeString(fullName), username, initial, html.EscapeString(fullName), username, html.EscapeString(bio), approvedCount, points, articlesHTML)
 }
 
