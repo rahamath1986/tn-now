@@ -26,6 +26,17 @@ class _ShortNewsCommentsScreenState
   String? _blockedWarning;
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      ref
+          .read(shortNewsProvider.notifier)
+          .loadCommentsFromBackend(widget.article.id);
+    });
+  }
+
+  @override
   void dispose() {
     _commentCtrl.dispose();
     super.dispose();

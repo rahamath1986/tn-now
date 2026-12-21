@@ -44,6 +44,7 @@ class ShortNewsArticle {
   final bool isReported;
   final NewsVisualTheme visualTheme;
   final String tagLabel;
+  final String? imageUrl;
 
   const ShortNewsArticle({
     required this.id,
@@ -69,7 +70,85 @@ class ShortNewsArticle {
     this.isReported = false,
     required this.visualTheme,
     this.tagLabel = 'TN24',
+    this.imageUrl,
   });
+
+  factory ShortNewsArticle.fromApiJson(Map<String, dynamic> json) {
+    final title = (json['title'] as String? ?? '').trim();
+    final summary = (json['summary'] as String? ?? '').trim();
+    final category = (json['category'] as String? ?? 'News').trim();
+    final district = (json['district'] as String? ?? 'Tamil Nadu').trim();
+    final publishedRaw = json['publishedAt'] as String?;
+    final publishedAt = publishedRaw != null ? DateTime.tryParse(publishedRaw) : null;
+    final hoursAgo = publishedAt != null
+        ? DateTime.now().difference(publishedAt).inHours.clamp(0, 168)
+        : 1;
+    final publishedAgo = hoursAgo <= 0
+        ? 'Just now'
+        : (hoursAgo < 24 ? '${hoursAgo}h ago' : '${hoursAgo ~/ 24}d ago');
+    final reaction = (json['userReaction'] as String? ?? '').toLowerCase();
+    final thumb = (json['thumbnail'] as String? ?? '').trim();
+
+    return ShortNewsArticle(
+      id: (json['id'] ?? '').toString(),
+      title: title,
+      titleEn: title,
+      summary: summary,
+      summaryEn: summary,
+      categoryId: _normalizeCategoryId(category),
+      categoryTa: category,
+      categoryEn: category,
+      location: district.isNotEmpty ? district : 'Tamil Nadu',
+      publishedAgo: publishedAgo,
+      publishedHoursAgo: hoursAgo,
+      likes: (json['likes'] as num?)?.toInt() ?? 0,
+      dislikes: (json['dislikes'] as num?)?.toInt() ?? 0,
+      commentCount: (json['commentCount'] as num?)?.toInt() ?? 0,
+      isViral: json['isViral'] == true,
+      isLocal: district.isNotEmpty && district.toLowerCase() != 'tamil nadu',
+      isUnread: true,
+      isBookmarked: json['isBookmarked'] == true,
+      isLiked: reaction == 'like',
+      isDisliked: reaction == 'dislike',
+      visualTheme: _themeForCategory(category),
+      tagLabel: 'TN24',
+      imageUrl: thumb.isNotEmpty ? thumb : null,
+    );
+  }
+
+  static String _normalizeCategoryId(String category) {
+    final lower = category.toLowerCase();
+    if (lower.contains('politic')) return 'politics';
+    if (lower.contains('busi') || lower.contains('gold') || lower.contains('market')) {
+      return 'business';
+    }
+    if (lower.contains('sport') || lower.contains('cricket')) return 'sports';
+    if (lower.contains('cinema') || lower.contains('entertain')) return 'cinema';
+    if (lower.contains('tech') || lower.contains('space') || lower.contains('isro')) {
+      return 'isro';
+    }
+    return 'news';
+  }
+
+  static NewsVisualTheme _themeForCategory(String category) {
+    final lower = category.toLowerCase();
+    if (lower.contains('sport') || lower.contains('cricket')) {
+      return NewsVisualTheme.cricketStadium;
+    }
+    if (lower.contains('busi') || lower.contains('gold')) {
+      return NewsVisualTheme.goldMarket;
+    }
+    if (lower.contains('space') || lower.contains('isro') || lower.contains('tech')) {
+      return NewsVisualTheme.isroSpace;
+    }
+    if (lower.contains('weather') || lower.contains('rain')) {
+      return NewsVisualTheme.monsoonRain;
+    }
+    if (lower.contains('metro') || lower.contains('infra')) {
+      return NewsVisualTheme.metroRail;
+    }
+    return NewsVisualTheme.policeRescue;
+  }
 
   String displayTitle(String language) {
     if (language == 'en') return titleEn;
@@ -123,6 +202,7 @@ class ShortNewsArticle {
       isReported: isReported ?? this.isReported,
       visualTheme: visualTheme,
       tagLabel: tagLabel,
+      imageUrl: imageUrl,
     );
   }
 }
@@ -151,6 +231,40 @@ class ShortNewsComment {
     this.isLiked = false,
     this.replyTo,
   });
+
+  factory ShortNewsComment.fromApiJson(Map<String, dynamic> json, int indexNumber) {
+    const palette = [
+      Color(0xFF26A69A),
+      Color(0xFF29B6F6),
+      Color(0xFFE6C547),
+      Color(0xFFEC407A),
+      Color(0xFFAB47BC),
+    ];
+    final createdRaw = json['createdAt'] as String?;
+    final createdAt = createdRaw != null ? DateTime.tryParse(createdRaw) : null;
+    final mins = createdAt != null
+        ? DateTime.now().difference(createdAt).inMinutes.clamp(0, 10080)
+        : 0;
+    final timeAgo = mins < 1
+        ? 'Just now'
+        : (mins < 60
+            ? '${mins}m ago'
+            : (mins < 1440 ? '${mins ~/ 60}h ago' : '${mins ~/ 1440}d ago'));
+    final replyTo = (json['replyTo'] as String? ?? '').trim();
+
+    return ShortNewsComment(
+      id: (json['id'] ?? '').toString(),
+      indexNumber: indexNumber,
+      author: (json['authorName'] as String? ?? 'tn24_reader').trim(),
+      location: (json['location'] as String? ?? 'Tamil Nadu').trim(),
+      text: (json['body'] as String? ?? '').trim(),
+      timeAgo: timeAgo,
+      likes: (json['likes'] as num?)?.toInt() ?? 0,
+      isLiked: json['isLiked'] == true,
+      avatarColor: palette[indexNumber % palette.length],
+      replyTo: replyTo.isNotEmpty ? replyTo : null,
+    );
+  }
 
   ShortNewsComment copyWith({
     int? likes,
@@ -201,6 +315,27 @@ class ShortNewsVideo {
     this.isLiked = false,
     this.isDisliked = false,
   });
+
+  factory ShortNewsVideo.fromApiJson(Map<String, dynamic> json) {
+    final title = (json['title'] as String? ?? '').trim();
+    final summary = (json['summary'] as String? ?? '').trim();
+    final reaction = (json['userReaction'] as String? ?? '').toLowerCase();
+    return ShortNewsVideo(
+      id: (json['id'] ?? '').toString(),
+      title: title,
+      titleEn: title,
+      tagTa: (json['category'] as String? ?? 'வீடியோ').trim(),
+      dateLabel: 'Live',
+      durationSeconds: 60,
+      likes: (json['likes'] as num?)?.toInt() ?? 0,
+      dislikes: (json['dislikes'] as num?)?.toInt() ?? 0,
+      commentCount: (json['commentCount'] as num?)?.toInt() ?? 0,
+      visualTheme: NewsVisualTheme.herbalFire,
+      caption: summary.isNotEmpty ? summary : title,
+      isLiked: reaction == 'like',
+      isDisliked: reaction == 'dislike',
+    );
+  }
 
   String displayTitle(String language) {
     if (language == 'en') return titleEn;
@@ -338,6 +473,27 @@ class ShortNewsInFeedAd {
     this.impressions = 0,
     this.clicks = 0,
   });
+
+  factory ShortNewsInFeedAd.fromApiJson(Map<String, dynamic> json) {
+    return ShortNewsInFeedAd(
+      id: (json['id'] ?? '').toString(),
+      title: (json['title'] as String? ?? 'Sponsored').trim(),
+      advertiser: (json['advertiser'] as String? ?? 'Sponsored').trim(),
+      imageUrl: (json['imageUrl'] as String? ?? '').trim(),
+      imageWidth: (json['imageWidth'] as num?)?.toInt() ?? 1080,
+      imageHeight: (json['imageHeight'] as num?)?.toInt() ?? 1920,
+      aspectPreset: (json['aspectPreset'] as String? ?? 'full_post').trim(),
+      insertAfterPosition:
+          ((json['insertAfterPosition'] as num?)?.toInt() ?? 2).clamp(1, 50),
+      repeatEvery: ((json['repeatEvery'] as num?)?.toInt() ?? 0).clamp(0, 50),
+      targetUrl: (json['targetUrl'] as String? ?? '').trim(),
+      ctaLabel: (json['ctaLabel'] as String? ?? 'Learn More').trim(),
+      districtFilter: (json['districtFilter'] as String? ?? '').trim(),
+      isActive: json['isActive'] != false,
+      impressions: (json['impressions'] as num?)?.toInt() ?? 0,
+      clicks: (json['clicks'] as num?)?.toInt() ?? 0,
+    );
+  }
 
   double get aspectRatio {
     if (imageWidth <= 0 || imageHeight <= 0) return 9 / 16;

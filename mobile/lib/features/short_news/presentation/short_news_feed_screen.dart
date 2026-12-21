@@ -276,7 +276,11 @@ class _ShortNewsFeedScreenState extends ConsumerState<ShortNewsFeedScreen> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _maybeShowLocationPrompt());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      ref.read(shortNewsProvider.notifier).syncFromBackend();
+      _maybeShowLocationPrompt();
+    });
   }
 
   Future<void> _maybeShowLocationPrompt() async {

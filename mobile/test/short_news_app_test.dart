@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mobile/features/short_news/data/device_accounts_service.dart';
 import 'package:mobile/features/short_news/data/short_news_actions_service.dart';
+import 'package:mobile/features/short_news/data/short_news_api_client.dart';
 import 'package:mobile/features/short_news/data/short_news_demo_data.dart';
 import 'package:mobile/features/short_news/presentation/short_news_comments_screen.dart';
 import 'package:mobile/features/short_news/presentation/short_news_feed_screen.dart';
@@ -559,4 +560,114 @@ void main() {
     expect(find.text('Advertise Now'), findsOneWidget);
     expect(find.text('1080×1350'), findsOneWidget);
   });
+
+  test('ShortNewsNotifier syncs live articles and ads from backend with offline fallback',
+      () async {
+    final liveClient = _FakeShortNewsApiClient(failRequests: false);
+    final notifier = ShortNewsNotifier(
+      apiClient: liveClient,
+      enableRemoteSync: true,
+    );
+
+    await notifier.syncFromBackend();
+    expect(notifier.state.isUsingLiveBackend, isTrue);
+    expect(notifier.state.articles.first.id, 'live-1');
+    expect(notifier.state.articles.first.title, 'Chennai Metro Phase 2 Live Update');
+    expect(notifier.state.inFeedAds.first.id, 'live-ad-1');
+    expect(notifier.state.inFeedAds.first.imageUrl, contains('neon.tech/ad-uploads'));
+
+    await notifier.loadCommentsFromBackend('live-1');
+    expect(notifier.state.commentsFor('live-1').first.text, 'Great live coverage!');
+
+    // Offline client preserves demo data cleanly without throwing
+    final offlineClient = _FakeShortNewsApiClient(failRequests: true);
+    final offlineNotifier = ShortNewsNotifier(
+      apiClient: offlineClient,
+      enableRemoteSync: true,
+    );
+    await offlineNotifier.syncFromBackend();
+    expect(offlineNotifier.state.isUsingLiveBackend, isFalse);
+    expect(offlineNotifier.state.articles.length, ShortNewsDemoData.articles.length);
+  });
+}
+
+class _FakeShortNewsApiClient extends ShortNewsApiClient {
+  final bool failRequests;
+
+  _FakeShortNewsApiClient({required this.failRequests})
+      : super(baseUrl: 'https://example.invalid');
+
+  @override
+  Future<List<Map<String, dynamic>>> fetchFeed({
+    String lang = 'ta',
+    String tab = 'news',
+    String category = '',
+    String district = '',
+    String pincode = '',
+    String query = '',
+    String userId = '',
+    int hours = 0,
+    int limit = 30,
+    int offset = 0,
+  }) async {
+    if (failRequests) throw Exception('offline');
+    return [
+      {
+        'id': 'live-1',
+        'title': 'Chennai Metro Phase 2 Live Update',
+        'summary': 'Trial runs begin across key corridors in Chennai.',
+        'category': 'Metro',
+        'district': 'Chennai',
+        'likes': 42,
+        'dislikes': 1,
+        'commentCount': 3,
+        'isViral': true,
+      },
+    ];
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> fetchInFeedAds({String district = ''}) async {
+    if (failRequests) throw Exception('offline');
+    return [
+      {
+        'id': 'live-ad-1',
+        'title': 'TN24 Festive Sale',
+        'advertiser': 'TN24 Partner',
+        'imageUrl': 'https://storage.neon.tech/ad-uploads/ads/live_banner.png',
+        'imageWidth': 1080,
+        'imageHeight': 1350,
+        'insertAfterPosition': 2,
+        'isActive': true,
+      },
+    ];
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> fetchVideos({
+    String userId = '',
+    int limit = 20,
+    int offset = 0,
+  }) async {
+    if (failRequests) throw Exception('offline');
+    return const [];
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> fetchComments({
+    required String contentId,
+    String userId = '',
+    bool parentalControl = false,
+  }) async {
+    if (failRequests) throw Exception('offline');
+    return [
+      {
+        'id': 'live-cmt-1',
+        'authorName': 'karthik',
+        'location': 'Chennai (D)',
+        'body': 'Great live coverage!',
+        'likes': 5,
+      },
+    ];
+  }
 }

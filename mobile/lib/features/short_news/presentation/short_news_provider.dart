@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../data/short_news_api_client.dart';
 import '../data/short_news_demo_data.dart';
 import '../domain/short_news_models.dart';
 
@@ -54,6 +56,8 @@ class ShortNewsState {
   final String? lastBookmarkSyncLabel;
   final int cacheBytes;
   final List<FeedbackEntry> feedbackEntries;
+  final bool isSyncing;
+  final bool isUsingLiveBackend;
 
   const ShortNewsState({
     required this.articles,
@@ -89,6 +93,8 @@ class ShortNewsState {
     this.lastBookmarkSyncLabel,
     this.cacheBytes = 2480 * 1024, // ~2.4 MB simulated demo asset cache
     this.feedbackEntries = const [],
+    this.isSyncing = false,
+    this.isUsingLiveBackend = false,
   });
 
   int get unreadCount => articles.where((a) => a.isUnread).length;
@@ -260,6 +266,8 @@ class ShortNewsState {
     String? lastBookmarkSyncLabel,
     int? cacheBytes,
     List<FeedbackEntry>? feedbackEntries,
+    bool? isSyncing,
+    bool? isUsingLiveBackend,
   }) {
     return ShortNewsState(
       articles: articles ?? this.articles,
@@ -299,13 +307,27 @@ class ShortNewsState {
       lastBookmarkSyncLabel: lastBookmarkSyncLabel ?? this.lastBookmarkSyncLabel,
       cacheBytes: cacheBytes ?? this.cacheBytes,
       feedbackEntries: feedbackEntries ?? this.feedbackEntries,
+      isSyncing: isSyncing ?? this.isSyncing,
+      isUsingLiveBackend: isUsingLiveBackend ?? this.isUsingLiveBackend,
     );
   }
 }
 
+const String kDefaultTn24ApiBaseUrl = String.fromEnvironment(
+  'TN24_API_BASE_URL',
+  defaultValue: 'https://www.tn24.in',
+);
+
 class ShortNewsNotifier extends StateNotifier<ShortNewsState> {
-  ShortNewsNotifier()
-      : super(
+  final ShortNewsApiClient _apiClient;
+  final bool _enableRemoteSync;
+
+  ShortNewsNotifier({
+    ShortNewsApiClient? apiClient,
+    bool enableRemoteSync = true,
+  })  : _apiClient = apiClient ?? ShortNewsApiClient(baseUrl: kDefaultTn24ApiBaseUrl),
+        _enableRemoteSync = enableRemoteSync,
+        super(
           ShortNewsState(
             articles: ShortNewsDemoData.articles,
             commentsByArticle: Map<String, List<ShortNewsComment>>.from(
@@ -316,6 +338,122 @@ class ShortNewsNotifier extends StateNotifier<ShortNewsState> {
             selectedLocation: ShortNewsDemoData.locations.first, // Villupuram
           ),
         );
+
+  String get _currentUserId =>
+      (state.userEmail != null && state.userEmail!.trim().isNotEmpty)
+          ? state.userEmail!.trim()
+          : 'guest_tn24';
+
+  void _runRemote(Future<Object?> Function() task) {
+    if (!_enableRemoteSync) return;
+    unawaited(() async {
+      try {
+        await task();
+      } catch (_) {
+        // Offline / unreachable: optimistic local state remains intact
+      }
+    }());
+  }
+
+  /// Syncs live feed articles, in-feed ads, and videos from the Go backend.
+  /// Keeps demo data seamlessly as offline fallback whenever the API is unreachable or empty.
+  Future<void> syncFromBackend({bool force = false}) async {
+    if (!_enableRemoteSync) return;
+    if (state.isSyncing && !force) return;
+
+    state = state.copyWith(isSyncing: true);
+    var liveSuccess = false;
+    var nextArticles = state.articles;
+    var nextAds = state.inFeedAds;
+    var nextVideos = state.videos;
+
+    try {
+      final rawFeed = await _apiClient.fetchFeed(
+        lang: state.language,
+        tab: state.selectedTab.name,
+        category: state.selectedCategoryId,
+        district: state.selectedLocation.district,
+        userId: _currentUserId,
+      );
+      final parsed = rawFeed
+          .map(ShortNewsArticle.fromApiJson)
+          .where((a) => a.id.isNotEmpty && a.title.isNotEmpty)
+          .toList();
+      if (parsed.isNotEmpty) {
+        nextArticles = parsed;
+        liveSuccess = true;
+      }
+    } catch (_) {
+      // Offline / unreachable: preserve existing demo/cached feed
+    }
+
+    try {
+      final rawAds = await _apiClient.fetchInFeedAds(
+        district: state.selectedLocation.district,
+      );
+      final parsedAds = rawAds
+          .map(ShortNewsInFeedAd.fromApiJson)
+          .where((a) => a.id.isNotEmpty && a.isActive)
+          .toList();
+      if (parsedAds.isNotEmpty) {
+        nextAds = parsedAds;
+        liveSuccess = true;
+      }
+    } catch (_) {
+      // Offline / unreachable: preserve existing demo/cached ads
+    }
+
+    try {
+      final rawVideos = await _apiClient.fetchVideos(userId: _currentUserId);
+      final parsedVideos = rawVideos
+          .map(ShortNewsVideo.fromApiJson)
+          .where((v) => v.id.isNotEmpty && v.title.isNotEmpty)
+          .toList();
+      if (parsedVideos.isNotEmpty) {
+        nextVideos = parsedVideos;
+        liveSuccess = true;
+      }
+    } catch (_) {
+      // Offline / unreachable: preserve existing demo/cached videos
+    }
+
+    if (!mounted) return;
+    state = state.copyWith(
+      articles: nextArticles,
+      inFeedAds: nextAds,
+      videos: nextVideos,
+      isSyncing: false,
+      isUsingLiveBackend: liveSuccess || state.isUsingLiveBackend,
+    );
+  }
+
+  /// Fetches live comments for a specific article, falling back to local comments when offline.
+  Future<void> loadCommentsFromBackend(String articleId) async {
+    if (!_enableRemoteSync) return;
+    try {
+      final raw = await _apiClient.fetchComments(
+        contentId: articleId,
+        userId: _currentUserId,
+        parentalControl: state.parentalControlEnabled,
+      );
+      if (raw.isEmpty || !mounted) return;
+      final parsed = <ShortNewsComment>[];
+      for (var i = 0; i < raw.length; i++) {
+        final item = ShortNewsComment.fromApiJson(raw[i], i + 1);
+        if (item.text.isNotEmpty) parsed.add(item);
+      }
+      if (parsed.isEmpty || !mounted) return;
+      final updatedMap =
+          Map<String, List<ShortNewsComment>>.from(state.commentsByArticle)
+            ..[articleId] = parsed;
+      state = state.copyWith(
+        commentsByArticle: updatedMap,
+        isUsingLiveBackend: true,
+      );
+    } catch (_) {
+      // Offline fallback: keep local/demo comments
+    }
+  }
 
   void setInFeedAds(List<ShortNewsInFeedAd> ads) {
     state = state.copyWith(inFeedAds: ads);
@@ -343,6 +481,10 @@ class ShortNewsNotifier extends StateNotifier<ShortNewsState> {
       );
     }).toList();
     state = state.copyWith(inFeedAds: updated);
+    _runRemote(() => _apiClient.trackInFeedAd(
+          adId: adId,
+          event: isClick ? 'click' : 'impression',
+        ));
   }
 
   void selectTab(ShortFeedTab tab) {
@@ -543,6 +685,13 @@ class ShortNewsNotifier extends StateNotifier<ShortNewsState> {
     state = state.copyWith(
       feedbackEntries: [entry, ...state.feedbackEntries],
     );
+    _runRemote(() => _apiClient.submitFeedback(
+          userId: _currentUserId,
+          rating: rating,
+          topic: topic,
+          message: message.trim(),
+          language: state.language,
+        ));
   }
 
   void setReporterSpotlight(bool visible) {
@@ -585,13 +734,20 @@ class ShortNewsNotifier extends StateNotifier<ShortNewsState> {
   }
 
   void toggleBookmark(String articleId) {
+    var nowBookmarked = false;
     final updated = state.articles.map((a) {
       if (a.id == articleId) {
-        return a.copyWith(isBookmarked: !a.isBookmarked);
+        nowBookmarked = !a.isBookmarked;
+        return a.copyWith(isBookmarked: nowBookmarked);
       }
       return a;
     }).toList();
     state = state.copyWith(articles: updated);
+    _runRemote(() => _apiClient.setBookmark(
+          contentId: articleId,
+          userId: _currentUserId,
+          remove: !nowBookmarked,
+        ));
   }
 
   void reportArticle(String articleId, {String reason = 'Inaccurate'}) {
@@ -604,6 +760,11 @@ class ShortNewsNotifier extends StateNotifier<ShortNewsState> {
     final updatedReasons = Map<String, String>.from(state.reportReasons)
       ..[articleId] = reason;
     state = state.copyWith(articles: updated, reportReasons: updatedReasons);
+    _runRemote(() => _apiClient.reportContent(
+          contentId: articleId,
+          reporterId: _currentUserId,
+          reason: reason,
+        ));
   }
 
   void markVideoDownloaded(String videoId, String filePath) {
@@ -627,12 +788,17 @@ class ShortNewsNotifier extends StateNotifier<ShortNewsState> {
   void flagComment(String commentId) {
     final updated = Set<String>.from(state.flaggedCommentIds)..add(commentId);
     state = state.copyWith(flaggedCommentIds: updated);
+    _runRemote(() => _apiClient.flagComment(
+          commentId: commentId,
+          reporterId: _currentUserId,
+        ));
   }
 
   void toggleLike(String articleId) {
+    var nowLiked = false;
     final updated = state.articles.map((a) {
       if (a.id != articleId) return a;
-      final nowLiked = !a.isLiked;
+      nowLiked = !a.isLiked;
       return a.copyWith(
         isLiked: nowLiked,
         likes: nowLiked ? a.likes + 1 : max(0, a.likes - 1),
@@ -641,12 +807,18 @@ class ShortNewsNotifier extends StateNotifier<ShortNewsState> {
       );
     }).toList();
     state = state.copyWith(articles: updated);
+    _runRemote(() => _apiClient.setLike(
+          contentId: articleId,
+          userId: _currentUserId,
+          remove: !nowLiked,
+        ));
   }
 
   void toggleDislike(String articleId) {
+    var nowDisliked = false;
     final updated = state.articles.map((a) {
       if (a.id != articleId) return a;
-      final nowDisliked = !a.isDisliked;
+      nowDisliked = !a.isDisliked;
       return a.copyWith(
         isDisliked: nowDisliked,
         dislikes: nowDisliked ? a.dislikes + 1 : max(0, a.dislikes - 1),
@@ -655,6 +827,11 @@ class ShortNewsNotifier extends StateNotifier<ShortNewsState> {
       );
     }).toList();
     state = state.copyWith(articles: updated);
+    _runRemote(() => _apiClient.setDislike(
+          contentId: articleId,
+          userId: _currentUserId,
+          remove: !nowDisliked,
+        ));
   }
 
   bool addComment(String articleId, String text, {String? replyTo}) {
@@ -707,13 +884,23 @@ class ShortNewsNotifier extends StateNotifier<ShortNewsState> {
       commentsByArticle: updatedMap,
       articles: updatedArticles,
     );
+    _runRemote(() => _apiClient.postComment(
+          contentId: articleId,
+          userId: _currentUserId,
+          body: clean,
+          authorName: authorName,
+          location: state.selectedLocation.displayLabel,
+          replyTo: replyTo ?? '',
+          parentalControl: state.parentalControlEnabled,
+        ));
     return true;
   }
 
   void toggleCommentLike(String articleId, String commentId) {
+    var nowLiked = false;
     final updatedList = state.commentsFor(articleId).map((c) {
       if (c.id != commentId) return c;
-      final nowLiked = !c.isLiked;
+      nowLiked = !c.isLiked;
       return c.copyWith(
         isLiked: nowLiked,
         likes: nowLiked ? c.likes + 1 : max(0, c.likes - 1),
@@ -722,12 +909,18 @@ class ShortNewsNotifier extends StateNotifier<ShortNewsState> {
     final updatedMap = Map<String, List<ShortNewsComment>>.from(state.commentsByArticle)
       ..[articleId] = updatedList;
     state = state.copyWith(commentsByArticle: updatedMap);
+    _runRemote(() => _apiClient.toggleCommentLike(
+          commentId: commentId,
+          userId: _currentUserId,
+          remove: !nowLiked,
+        ));
   }
 
   void toggleVideoLike(String videoId) {
+    var nowLiked = false;
     final updated = state.videos.map((v) {
       if (v.id != videoId) return v;
-      final nowLiked = !v.isLiked;
+      nowLiked = !v.isLiked;
       return v.copyWith(
         isLiked: nowLiked,
         likes: nowLiked ? v.likes + 1 : max(0, v.likes - 1),
@@ -736,12 +929,18 @@ class ShortNewsNotifier extends StateNotifier<ShortNewsState> {
       );
     }).toList();
     state = state.copyWith(videos: updated);
+    _runRemote(() => _apiClient.setLike(
+          contentId: videoId,
+          userId: _currentUserId,
+          remove: !nowLiked,
+        ));
   }
 
   void toggleVideoDislike(String videoId) {
+    var nowDisliked = false;
     final updated = state.videos.map((v) {
       if (v.id != videoId) return v;
-      final nowDisliked = !v.isDisliked;
+      nowDisliked = !v.isDisliked;
       return v.copyWith(
         isDisliked: nowDisliked,
         dislikes: nowDisliked ? v.dislikes + 1 : max(0, v.dislikes - 1),
@@ -750,6 +949,11 @@ class ShortNewsNotifier extends StateNotifier<ShortNewsState> {
       );
     }).toList();
     state = state.copyWith(videos: updated);
+    _runRemote(() => _apiClient.setDislike(
+          contentId: videoId,
+          userId: _currentUserId,
+          remove: !nowDisliked,
+        ));
   }
 
   void submitDemoPost({
@@ -788,18 +992,42 @@ class ShortNewsNotifier extends StateNotifier<ShortNewsState> {
       currentPageIndex: 0,
       showReporterSpotlight: false,
     );
+    _runRemote(() => _apiClient.submitReporterArticle(
+          title: title.trim(),
+          summary: summary.trim(),
+          category: cat.labelEn,
+          district: state.selectedLocation.district,
+          language: state.language,
+          authorUserId: _currentUserId,
+        ));
   }
 
   void refreshFeed() {
     state = state.copyWith(
-      articles: ShortNewsDemoData.articles,
+      articles: state.isUsingLiveBackend ? state.articles : ShortNewsDemoData.articles,
       selectedCategoryId: 'for_you',
       currentPageIndex: 0,
     );
+    unawaited(syncFromBackend(force: true));
   }
 }
 
+bool _isWidgetTestBinding() {
+  try {
+    return WidgetsBinding.instance.runtimeType.toString().contains('Test');
+  } catch (_) {
+    return false;
+  }
+}
+
+final shortNewsApiClientProvider = Provider<ShortNewsApiClient>((ref) {
+  return ShortNewsApiClient(baseUrl: kDefaultTn24ApiBaseUrl);
+});
+
 final shortNewsProvider =
     StateNotifierProvider<ShortNewsNotifier, ShortNewsState>((ref) {
-  return ShortNewsNotifier();
+  return ShortNewsNotifier(
+    apiClient: ref.watch(shortNewsApiClientProvider),
+    enableRemoteSync: !_isWidgetTestBinding(),
+  );
 });
