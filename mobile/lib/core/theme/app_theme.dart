@@ -14,6 +14,34 @@ class AppTheme {
   static const Color lightSurface = Color(0xFFFFFFFF);
   static const Color lightBorder = Color(0xFFE0E0E0);
 
+  // Light Theme configuration for TN24 short news reader
+  static ThemeData get lightTheme {
+    return ThemeData(
+      useMaterial3: true,
+      brightness: Brightness.light,
+      primaryColor: const Color(0xFF1E88E5),
+      scaffoldBackgroundColor: Colors.white,
+      cardColor: Colors.white,
+      colorScheme: const ColorScheme.light(
+        primary: Color(0xFF1E88E5),
+        secondary: Color(0xFF2196F3),
+        surface: Colors.white,
+        onPrimary: Colors.white,
+        onSecondary: Colors.white,
+        onSurface: Color(0xFF1A1A1A),
+      ),
+      chipTheme: ChipThemeData(
+        backgroundColor: const Color(0xFFF3F5F8),
+        selectedColor: const Color(0xFF1E88E5),
+        checkmarkColor: Colors.white,
+        side: const BorderSide(color: Color(0xFFD5DCE4)),
+        labelStyle: const TextStyle(color: Color(0xFF212121), fontWeight: FontWeight.w600),
+        secondaryLabelStyle: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      ),
+    );
+  }
+
   // Dark Theme configuration
   static ThemeData get darkTheme {
     return ThemeData(

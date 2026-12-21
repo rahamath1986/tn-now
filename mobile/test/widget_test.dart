@@ -11,9 +11,9 @@ void main() {
       ),
     );
 
-    // Verify that the splash screen shows 'TN NOW' and the tagline
-    expect(find.text('TN NOW'), findsOneWidget);
-    expect(find.text('Everything Tamil Nadu, Right Now.'), findsOneWidget);
+    // Verify that the clean white splash screen shows 'tn24news' branding
+    expect(find.text('tn24news'), findsOneWidget);
+    expect(find.text('#TamilNaduReadsTN24'), findsOneWidget);
 
     // Fast-forward time for the 2-second routing timer and settle
     await tester.pump(const Duration(seconds: 2));

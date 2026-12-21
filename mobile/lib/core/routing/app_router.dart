@@ -11,6 +11,13 @@ import '../../features/moderation/presentation/moderation_queue_screen.dart';
 import '../../features/reputation/presentation/contributor_profile_screen.dart';
 import '../../features/compliance/presentation/grievance_screen.dart';
 import '../../features/search/presentation/search_screen.dart';
+import '../../features/short_news/presentation/short_news_feed_screen.dart';
+import '../../features/short_news/presentation/short_news_language_screen.dart';
+import '../../features/short_news/presentation/short_news_menu_screen.dart';
+import '../../features/short_news/presentation/short_news_location_screen.dart';
+import '../../features/short_news/presentation/short_news_search_screen.dart';
+import '../../features/short_news/presentation/short_news_settings_screen.dart';
+import '../../features/short_news/presentation/short_news_videos_screen.dart';
 
 final routerProvider = Provider<GoRouter>((ref) {
   return GoRouter(
@@ -78,6 +85,46 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/search',
         name: 'search',
         builder: (context, state) => const SearchScreen(),
+      ),
+      GoRoute(
+        path: '/short-language',
+        name: 'short_language',
+        builder: (context, state) => const ShortNewsLanguageScreen(isOnboarding: true),
+      ),
+      GoRoute(
+        path: '/short-news',
+        name: 'short_news',
+        builder: (context, state) => const ShortNewsFeedScreen(),
+      ),
+      GoRoute(
+        path: '/short-menu',
+        name: 'short_menu',
+        builder: (context, state) => const ShortNewsMenuScreen(),
+      ),
+      GoRoute(
+        path: '/short-location',
+        name: 'short_location',
+        builder: (context, state) => const ShortNewsLocationScreen(),
+      ),
+      GoRoute(
+        path: '/short-search',
+        name: 'short_search',
+        builder: (context, state) => const ShortNewsSearchScreen(),
+      ),
+      GoRoute(
+        path: '/short-settings',
+        name: 'short_settings',
+        builder: (context, state) => const ShortNewsSettingsScreen(),
+      ),
+      GoRoute(
+        path: '/short-videos',
+        name: 'short_videos',
+        builder: (context, state) => const ShortNewsVideosScreen(),
+      ),
+      GoRoute(
+        path: '/short-video-player',
+        name: 'short_video_player',
+        builder: (context, state) => const ShortNewsVideoPlayerScreen(),
       ),
     ],
   );

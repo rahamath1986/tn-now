@@ -1,11 +1,11 @@
 {
-    "name": "mobile",
-    "short_name": "mobile",
+    "name": "TN24 Short News",
+    "short_name": "TN24",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#02071A",
+    "theme_color": "#02071A",
+    "description": "Everything Tamil Nadu, Right Now — TN24 Short News.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [
