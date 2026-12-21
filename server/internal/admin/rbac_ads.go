@@ -588,11 +588,33 @@ func (h *Handler) HandleUploadAdImage(w http.ResponseWriter, r *http.Request) {
 	}
 	filename := fmt.Sprintf("ad_%d_%s%s", time.Now().UnixNano(), sanitizeFilename(header.Filename), ext)
 
+	if s3Cfg, ok := loadNeonS3ConfigFromEnv(); ok {
+		objectKey := "ads/" + filename
+		publicURL, s3Err := uploadToNeonObjectStorage(r.Context(), s3Cfg, objectKey, data, mimeType, nil)
+		if s3Err == nil {
+			writeSuccess(w, http.StatusOK, map[string]interface{}{
+				"imageUrl": publicURL,
+				"storage":  "neon_object_storage",
+				"bucket":   s3Cfg.Bucket,
+				"key":      objectKey,
+				"mimeType": mimeType,
+				"size":     len(data),
+			}, "Ad image uploaded to Neon Object Storage")
+			return
+		}
+		slog.Warn("Neon Object Storage upload failed; falling back to local storage",
+			slog.String("bucket", s3Cfg.Bucket),
+			slog.String("key", objectKey),
+			slog.String("error", s3Err.Error()),
+		)
+	}
+
 	if mkErr := os.MkdirAll(adUploadsDir, 0o755); mkErr == nil {
 		outPath := filepath.Join(adUploadsDir, filename)
 		if wErr := os.WriteFile(outPath, data, 0o644); wErr == nil {
 			writeSuccess(w, http.StatusOK, map[string]interface{}{
 				"imageUrl": "/uploads/ads/" + filename,
+				"storage":  "local",
 				"mimeType": mimeType,
 				"size":     len(data),
 			}, "Ad image uploaded")
@@ -604,6 +626,7 @@ func (h *Handler) HandleUploadAdImage(w http.ResponseWriter, r *http.Request) {
 	encoded := base64.StdEncoding.EncodeToString(data)
 	writeSuccess(w, http.StatusOK, map[string]interface{}{
 		"imageUrl": fmt.Sprintf("data:%s;base64,%s", mimeType, encoded),
+		"storage":  "inline",
 		"mimeType": mimeType,
 		"size":     len(data),
 	}, "Ad image encoded")

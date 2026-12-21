@@ -3,8 +3,12 @@ package admin
 import (
 	"bytes"
 	"encoding/json"
+	"io"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"tn-now/server/internal/config"
@@ -102,4 +106,211 @@ func TestRBACRolesAndPermissions(t *testing.T) {
 	if rrTrackBad.Code != http.StatusUnprocessableEntity {
 		t.Errorf("expected 422 for invalid ad track event, got %d", rrTrackBad.Code)
 	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) {
+	return f(r)
+}
+
+func TestHandleUploadAdImageNeonObjectStorage(t *testing.T) {
+	// Minimal valid 1x1 PNG header + bytes recognized by http.DetectContentType
+	pngData := []byte{
+		0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+		0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+		0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+		0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4, 0x89,
+	}
+
+	var gotMethod, gotHost, gotPath, gotContentType, gotCacheControl, gotAuth, gotHash, gotDate string
+	var gotBody []byte
+
+	origClient := neonS3HTTPClient
+	neonS3HTTPClient = &http.Client{
+		Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			gotMethod = r.Method
+			gotHost = r.URL.Host
+			gotPath = r.URL.Path
+			gotContentType = r.Header.Get("Content-Type")
+			gotCacheControl = r.Header.Get("Cache-Control")
+			gotAuth = r.Header.Get("Authorization")
+			gotHash = r.Header.Get("x-amz-content-sha256")
+			gotDate = r.Header.Get("x-amz-date")
+			gotBody, _ = io.ReadAll(r.Body)
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Body:       io.NopCloser(strings.NewReader("")),
+				Header:     make(http.Header),
+			}, nil
+		}),
+	}
+	defer func() { neonS3HTTPClient = origClient }()
+
+	const mockEndpoint = "https://storage.ap-southeast-1.neon.tech"
+	t.Setenv("AWS_ENDPOINT_URL_S3", mockEndpoint)
+	t.Setenv("AWS_ACCESS_KEY_ID", "test-ak")
+	t.Setenv("AWS_SECRET_ACCESS_KEY", "test-sk")
+	t.Setenv("AWS_REGION", "ap-southeast-1")
+	t.Setenv("NEON_AD_BUCKET", "")
+	t.Setenv("NEON_AD_PUBLIC_BASE_URL", "")
+
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	part, err := writer.CreateFormFile("image", "promo_banner.png")
+	if err != nil {
+		t.Fatalf("create multipart form file: %v", err)
+	}
+	_, _ = part.Write(pngData)
+	_ = writer.Close()
+
+	h := &Handler{cfg: &config.Config{JWTSecret: "test-secret"}}
+	req := httptest.NewRequest(http.MethodPost, "/admin/api/ads/upload", &body)
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+	rr := httptest.NewRecorder()
+
+	h.HandleUploadAdImage(rr, req)
+
+	if rr.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", rr.Code, rr.Body.String())
+	}
+	if gotMethod != http.MethodPut || gotHost != "storage.ap-southeast-1.neon.tech" {
+		t.Errorf("expected PUT to Neon Object Storage, got %s %s", gotMethod, gotHost)
+	}
+	if !strings.HasPrefix(gotPath, "/ad-uploads/ads/ad_") || !strings.HasSuffix(gotPath, ".png") {
+		t.Errorf("unexpected path-style S3 path: %s", gotPath)
+	}
+	if gotContentType != "image/png" {
+		t.Errorf("expected image/png, got %s", gotContentType)
+	}
+	if gotCacheControl != "public, max-age=31536000, immutable" {
+		t.Errorf("unexpected Cache-Control: %s", gotCacheControl)
+	}
+	if gotHash != sha256Hex(pngData) {
+		t.Errorf("payload sha256 mismatch: got %s", gotHash)
+	}
+	if gotDate == "" || !strings.HasPrefix(gotAuth, "AWS4-HMAC-SHA256 Credential=test-ak/") ||
+		!strings.Contains(gotAuth, "/ap-southeast-1/s3/aws4_request, SignedHeaders=cache-control;content-type;host;x-amz-content-sha256;x-amz-date, Signature=") {
+		t.Errorf("invalid SigV4 Authorization header: %s", gotAuth)
+	}
+	if !bytes.Equal(gotBody, pngData) {
+		t.Errorf("uploaded body bytes did not match original PNG")
+	}
+
+	var resp struct {
+		Success bool `json:"success"`
+		Data    struct {
+			ImageURL string `json:"imageUrl"`
+			Storage  string `json:"storage"`
+			Bucket   string `json:"bucket"`
+			Key      string `json:"key"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(rr.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal response: %v", err)
+	}
+	if !resp.Success || resp.Data.Storage != "neon_object_storage" || resp.Data.Bucket != "ad-uploads" {
+		t.Errorf("unexpected upload response: %+v", resp)
+	}
+	if resp.Data.ImageURL != mockEndpoint+gotPath {
+		t.Errorf("expected imageUrl %s, got %s", mockEndpoint+gotPath, resp.Data.ImageURL)
+	}
+}
+
+func TestHandleUploadAdImageNeonS3FallbackOnError(t *testing.T) {
+	pngData := []byte{
+		0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+		0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+	}
+
+	origClient := neonS3HTTPClient
+	neonS3HTTPClient = &http.Client{
+		Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			return &http.Response{
+				StatusCode: http.StatusInternalServerError,
+				Body:       io.NopCloser(strings.NewReader("upstream error")),
+				Header:     make(http.Header),
+			}, nil
+		}),
+	}
+	defer func() { neonS3HTTPClient = origClient }()
+
+	t.Setenv("AWS_ENDPOINT_URL_S3", "https://storage.ap-southeast-1.neon.tech")
+	t.Setenv("AWS_ACCESS_KEY_ID", "test-ak")
+	t.Setenv("AWS_SECRET_ACCESS_KEY", "test-sk")
+
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	part, _ := writer.CreateFormFile("image", "fallback.png")
+	_, _ = part.Write(pngData)
+	_ = writer.Close()
+
+	h := &Handler{cfg: &config.Config{JWTSecret: "test-secret"}}
+	req := httptest.NewRequest(http.MethodPost, "/admin/api/ads/upload", &body)
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+	rr := httptest.NewRecorder()
+
+	h.HandleUploadAdImage(rr, req)
+
+	if rr.Code != http.StatusOK {
+		t.Fatalf("expected 200 fallback, got %d: %s", rr.Code, rr.Body.String())
+	}
+
+	var resp struct {
+		Data struct {
+			ImageURL string `json:"imageUrl"`
+			Storage  string `json:"storage"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(rr.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal response: %v", err)
+	}
+	if resp.Data.Storage != "local" || !strings.HasPrefix(resp.Data.ImageURL, "/uploads/ads/") {
+		t.Errorf("expected local fallback, got %+v", resp.Data)
+	}
+	// Clean up test artifact
+	_ = os.Remove(filepath.Join(adUploadsDir, filepath.Base(resp.Data.ImageURL)))
+}
+
+// TestLiveNeonObjectStorageUpload runs an opt-in live upload + anonymous public GET
+// against Neon Object Storage when RUN_LIVE_NEON_S3_TEST=1 and AWS_* env vars are set.
+func TestLiveNeonObjectStorageUpload(t *testing.T) {
+	if os.Getenv("RUN_LIVE_NEON_S3_TEST") != "1" {
+		t.Skip("set RUN_LIVE_NEON_S3_TEST=1 to run live Neon Object Storage smoke test")
+	}
+	cfg, ok := loadNeonS3ConfigFromEnv()
+	if !ok {
+		t.Fatal("Neon S3 env vars (AWS_ENDPOINT_URL_S3, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY) are not set")
+	}
+
+	pngData := []byte{
+		0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+		0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+		0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+		0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4, 0x89,
+	}
+
+	publicURL, err := uploadToNeonObjectStorage(t.Context(), cfg, "ads/smoke_test_pixel.png", pngData, "image/png", nil)
+	if err != nil {
+		t.Fatalf("live upload failed: %v", err)
+	}
+
+	resp, err := http.Get(publicURL)
+	if err != nil {
+		t.Fatalf("public GET failed: %v", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 on public GET, got %d", resp.StatusCode)
+	}
+	got, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("read public GET body: %v", err)
+	}
+	if !bytes.Equal(got, pngData) {
+		t.Fatalf("downloaded bytes mismatch: got %d bytes, want %d", len(got), len(pngData))
+	}
+	t.Logf("Live Neon Object Storage upload & public GET succeeded: %s (Content-Type=%s, Cache-Control=%s)",
+		publicURL, resp.Header.Get("Content-Type"), resp.Header.Get("Cache-Control"))
 }
