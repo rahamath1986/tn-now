@@ -1,0 +1,9 @@
+DROP TABLE IF EXISTS app_jobs;
+DROP TABLE IF EXISTS app_feedback;
+DROP TABLE IF EXISTS app_content_shares;
+DROP TABLE IF EXISTS app_content_reports;
+DROP TABLE IF EXISTS app_comment_flags;
+DROP TABLE IF EXISTS app_comment_likes;
+DROP TABLE IF EXISTS app_comments;
+DROP TABLE IF EXISTS app_bookmarks;
+DROP TABLE IF EXISTS app_reactions;

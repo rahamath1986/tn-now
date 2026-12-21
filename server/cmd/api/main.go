@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
 	"tn-now/server/internal/admin"
+	"tn-now/server/internal/appapi"
 	"tn-now/server/internal/auth"
 	"tn-now/server/internal/compliance"
 	"tn-now/server/internal/config"
@@ -147,9 +148,23 @@ func main() {
 		reputationHandler := reputation.NewHandler(queries, pool)
 		reputationHandler.RegisterRoutes(mux)
 
-		// Social handler registration
+		// Social handler registration (likes, dislikes, reactions, bookmarks, comments, flags, reports, shares)
 		socialHandler := social.NewHandler(queries, pool)
+		ctxSocialSchema, cancelSocialSchema := context.WithTimeout(context.Background(), 10*time.Second)
+		if schemaErr := socialHandler.EnsureSchema(ctxSocialSchema); schemaErr != nil {
+			logger.Warn("Failed to ensure social app engagement schema", slog.String("error", schemaErr.Error()))
+		}
+		cancelSocialSchema()
 		socialHandler.RegisterRoutes(mux)
+
+		// Mobile App Companion APIs (config, locations/PIN, feed, videos, jobs, feedback, reporter post, CMS reports)
+		appAPIHandler := appapi.NewHandler(pool, cfg)
+		ctxAppSchema, cancelAppSchema := context.WithTimeout(context.Background(), 10*time.Second)
+		if schemaErr := appAPIHandler.EnsureSchema(ctxAppSchema); schemaErr != nil {
+			logger.Warn("Failed to ensure app API schema", slog.String("error", schemaErr.Error()))
+		}
+		cancelAppSchema()
+		appAPIHandler.RegisterRoutes(mux)
 
 		// Compliance handler registration
 		complianceHandler := compliance.NewHandler(queries, pool)
@@ -166,6 +181,11 @@ func main() {
 
 		// Admin console & analytics handler registration
 		adminHandler := admin.NewHandler(queries, pool, rdb, cronScheduler, cfg)
+		ctxRBACSchema, cancelRBACSchema := context.WithTimeout(context.Background(), 10*time.Second)
+		if schemaErr := adminHandler.EnsureRBACAndAdsSchema(ctxRBACSchema); schemaErr != nil {
+			logger.Warn("Failed to ensure RBAC & in-feed ads schema", slog.String("error", schemaErr.Error()))
+		}
+		cancelRBACSchema()
 		adminHandler.RegisterRoutes(mux)
 
 		// Public news & editorial portal handler registration

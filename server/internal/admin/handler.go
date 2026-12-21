@@ -221,6 +221,9 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/admin/api/settings/smtp/test", h.RequireAuth(h.HandleTestSMTP))
 	mux.HandleFunc("/admin/api/settings/imagekit", h.RequireAuth(h.HandleImageKitSettings))
 	mux.HandleFunc("/admin/api/settings/imagekit/test", h.RequireAuth(h.HandleTestImageKit))
+
+	// RBAC Roles & In-Feed Mobile Ads pages and APIs
+	h.RegisterRBACAndAdsRoutes(mux)
 }
 
 func (h *Handler) HandleDashboard(w http.ResponseWriter, r *http.Request) {

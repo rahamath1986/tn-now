@@ -739,6 +739,16 @@ func RenderAdminDashboard() string {
                         🖼️ ImageKit CDN
                     </button>
                 </li>
+                <li>
+                    <a href="/admin/roles" class="nav-btn" style="text-decoration:none; display:flex; align-items:center;">
+                        🛡️ Users &amp; Roles (RBAC)
+                    </a>
+                </li>
+                <li>
+                    <a href="/admin/ads" class="nav-btn" style="text-decoration:none; display:flex; align-items:center;">
+                        📢 In-Feed Mobile Ads
+                    </a>
+                </li>
             </ul>
         </nav>
 
